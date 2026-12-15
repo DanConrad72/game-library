@@ -1,0 +1,27 @@
+# Dependencies and build output
+node_modules/
+out/
+release/
+build/padbridge/
+padbridge/bin/
+padbridge/obj/
+
+# Logs and local tool state
+*.log
+.impeccable/
+.claude/
+.vscode/
+.idea/
+
+# Secrets and local settings (never commit)
+.env
+.env.*
+*.pem
+*.pfx
+*.key
+secrets.bin
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
