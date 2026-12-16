@@ -38,6 +38,10 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   $result = 'none'
   if ($line.StartsWith('hwnd:')) {
     if (Front ([System.IntPtr][long]$line.Substring(5))) { $result = 'ok' }
+  } elseif ($line.StartsWith('minimize:')) {
+    # Minimize these programs' windows without taking focus (SW_SHOWMINNOACTIVE), e.g. store launchers.
+    $names = $line.Substring(9).Split(',')
+    foreach ($p in Get-Process -Name $names) { if ($p.MainWindowHandle -ne 0) { [void][GL.Win]::ShowWindowAsync($p.MainWindowHandle, 7); $result = 'ok' } }
   } elseif ($line.StartsWith('pids:')) {
     $ids = $line.Substring(5).Split(',') | ForEach-Object { [int]$_ }
     $p = Get-Process -Id $ids | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
@@ -92,6 +96,11 @@ class ForegroundHelper {
   /** Brings the main window of any of these processes to the front. */
   process(pids: number[]): Promise<boolean> {
     return this.send(`pids:${pids.join(',')}`)
+  }
+
+  /** Minimizes the main windows of these programs (by process name) without stealing focus. */
+  minimizeApps(names: string[]): Promise<boolean> {
+    return this.send(`minimize:${names.join(',')}`)
   }
 
   stop(): void {

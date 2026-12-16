@@ -207,7 +207,8 @@ export class SessionTracker {
     } else this.save(id, l.since, l.lastSeen)
   }
 
-  private pidsOf(id: string): number[] {
+  /** Process ids of a running game's programs (empty if it isn't running). */
+  pidsOf(id: string): number[] {
     return this.live.get(id)?.pids ?? []
   }
 

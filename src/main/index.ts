@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto'
 import { spawn } from 'child_process'
 import fs from 'fs'
 import path from 'path'
-import type { ActionResult, Game, SettingsView } from '../shared/types'
+import type { ActionResult, Game, PlaySetting, SettingsView } from '../shared/types'
 import { getLaunchTarget, runLaunchHelper, setControllerFix, steamRunUri } from './controllerFix'
 import { findDs4Path, isDs4Running, runDs4Session, setDs4Path, stopDs4 } from './ds4'
 import { epicAccount, epicInstalled, epicSignIn, epicSignOut, epicUri } from './epic'
@@ -103,8 +103,64 @@ const tracker = new SessionTracker(
   (running, sessionsChanged) => {
     mainWindow?.webContents.send('games:running', running)
     if (sessionsChanged) mainWindow?.webContents.send('library:changed')
+    onRunningChanged(running.map((r) => r.id))
   }
 )
+
+// ---------------- when you play: game to the front, Game Library out of the way ----------------
+
+const appStartedAt = Date.now()
+let runningIds = new Set<string>()
+/** Game Library minimized itself for a game, so it should come back when the game closes. */
+let minimizedForGame = false
+/** Games started with Play in Game Library (they also bring it back when they close). */
+const launchedHere = new Set<string>()
+
+function onRunningChanged(ids: string[]): void {
+  const now = new Set(ids)
+  const started = ids.filter((id) => !runningIds.has(id))
+  const ended = [...runningIds].filter((id) => !now.has(id))
+  runningIds = now // before reacting: the start handler checks that the game is still running
+  for (const id of started) void onGameStarted(id)
+  if (ended.length && now.size === 0) onAllGamesClosed(ended)
+}
+
+/** Waits for the game's window, brings it to the front, then minimizes Game Library (and launchers). */
+async function onGameStarted(id: string): Promise<void> {
+  // A game that was already running when Game Library opened isn't "starting": leave the windows alone.
+  if (Date.now() - appStartedAt < 8000 && !launchedHere.has(id)) return
+  const settings = getSettings()
+  if (!settings.minimizeOnPlay && !settings.minimizeStoreLaunchers) return
+  // Games can take a while to open their window (launchers, splash screens): keep trying for 90 s.
+  const deadline = Date.now() + 90_000
+  let inFront = false
+  while (Date.now() < deadline && runningIds.has(id)) {
+    const pids = tracker.pidsOf(id)
+    if (pids.length && (await foreground.process(pids))) {
+      inFront = true
+      break
+    }
+    await new Promise((r) => setTimeout(r, 1500))
+  }
+  if (!inFront) return
+  // The game has focus now, so minimizing other windows doesn't hand focus to them.
+  if (settings.minimizeStoreLaunchers) void foreground.minimizeApps(['EpicGamesLauncher', 'steamwebhelper'])
+  const win = mainWindow
+  if (settings.minimizeOnPlay && win && !win.isDestroyed() && !win.isMinimized()) {
+    win.minimize()
+    minimizedForGame = true
+  }
+}
+
+/** Back to the home screen when you're done playing (like a console). */
+function onAllGamesClosed(ended: string[]): void {
+  const cameFromHere = minimizedForGame || ended.some((id) => launchedHere.has(id))
+  for (const id of ended) launchedHere.delete(id)
+  minimizedForGame = false
+  if (!getSettings().returnOnExit || !cameFromHere || !mainWindow) return
+  bringToFront()
+  mainWindow.webContents.send('app:returnHome')
+}
 
 const SONY_VENDOR_ID = 0x054c
 
@@ -223,7 +279,10 @@ async function settingsView(): Promise<SettingsView> {
     steamFound: !!(await getSteamPath()),
     epicFound: epicInstalled(),
     ds4Path: await findDs4Path(),
-    ds4ForEpic: getSettings().ds4ForEpic
+    ds4ForEpic: getSettings().ds4ForEpic,
+    minimizeOnPlay: getSettings().minimizeOnPlay,
+    returnOnExit: getSettings().returnOnExit,
+    minimizeStoreLaunchers: getSettings().minimizeStoreLaunchers
   }
 }
 
@@ -245,6 +304,7 @@ function requireGame(id: string): Game {
 async function launch(id: string): Promise<ActionResult> {
   const g = requireGame(id)
   const fix = getUserState().games[id]?.controllerFix
+  launchedHere.add(id)
   updateGameState(id, (s) => {
     s.lastPlayed = Date.now()
   })
@@ -428,6 +488,13 @@ function registerIpc(): void {
         s.ds4 = enabled
       })
       return getLibrary()
+    })
+  )
+  ipcMain.handle(
+    'settings:setPlay',
+    wrap((key: PlaySetting, on: boolean) => {
+      if (key === 'minimizeOnPlay' || key === 'returnOnExit' || key === 'minimizeStoreLaunchers') saveSettings({ ...getSettings(), [key]: !!on })
+      return settingsView()
     })
   )
   ipcMain.handle(

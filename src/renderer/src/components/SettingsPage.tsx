@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { SettingsView, SteamAccount } from '../../../shared/types'
+import type { PlaySetting, SettingsView, SteamAccount } from '../../../shared/types'
 import type { Toast } from '../App'
 
 interface Props {
@@ -202,6 +202,35 @@ export default function SettingsPage({ notify, onChanged, onDs4DefaultChanged, l
         <p className="help">
           In DS4Windows, keep "Run at Windows startup" off. Otherwise it would also be running during your Steam games.
         </p>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h2>When you play</h2>
+        </div>
+        <p className="help">Keeps the game in front of everything, then brings you back here when you're done — like a console.</p>
+        {(
+          [
+            ['minimizeOnPlay', 'Put the game in front and minimize Game Library', 'As soon as the game\'s window opens. Press Ctrl+Shift+G any time to come back here.'],
+            ['returnOnExit', 'Come back when the game closes', 'Game Library returns to the home screen after you quit.'],
+            ['minimizeStoreLaunchers', 'Also minimize the Steam and Epic Games launchers', 'Stops their windows from popping up over the game.']
+          ] as [PlaySetting, string, string][]
+        ).map(([key, title, help]) => (
+          <div className="toggle-row" data-nav-box key={key}>
+            <div>
+              <strong>{title}</strong>
+              <p className="help">{help}</p>
+            </div>
+            <button
+              className={`switch ${settings[key] ? 'on' : ''}`}
+              aria-pressed={settings[key]}
+              aria-label={title}
+              onClick={async () => setSettings(await window.api.setPlaySetting(key, !settings[key]))}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
+        ))}
       </section>
 
       <section className="panel">

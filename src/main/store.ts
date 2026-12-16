@@ -33,9 +33,22 @@ export interface Settings {
   ds4Path: string | null
   /** Start DS4Windows automatically for Epic games (can be overridden per game) */
   ds4ForEpic: boolean
+  /** When a game's window opens: bring it to the front and minimize Game Library */
+  minimizeOnPlay: boolean
+  /** When the game closes: bring Game Library back to its home screen */
+  returnOnExit: boolean
+  /** Also minimize the Steam / Epic Games launcher windows when a game starts */
+  minimizeStoreLaunchers: boolean
 }
 export const getSettings = (): Settings =>
-  readJson<Settings>('settings.json', { steamAccountId64: null, ds4Path: null, ds4ForEpic: true })
+  readJson<Settings>('settings.json', {
+    steamAccountId64: null,
+    ds4Path: null,
+    ds4ForEpic: true,
+    minimizeOnPlay: true,
+    returnOnExit: true,
+    minimizeStoreLaunchers: false
+  })
 export const saveSettings = (s: Settings): void => writeJson('settings.json', s)
 
 // ---------- per-game user state ----------

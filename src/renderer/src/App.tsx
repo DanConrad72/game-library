@@ -96,6 +96,17 @@ export default function App(): JSX.Element {
     requestAnimationFrame(() => requestAnimationFrame(() => focusPage()))
   }, [])
 
+  // Back from a game: show the home screen with the game you just played selected.
+  useEffect(
+    () =>
+      window.api.onReturnHome(() => {
+        setDetailId(null)
+        setConfirm(null)
+        go('home')
+      }),
+    [go]
+  )
+
   const pads = useGamepadNav({
     onBack: () => {
       if (confirm) setConfirm(null)

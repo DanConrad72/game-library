@@ -126,7 +126,13 @@ export interface SettingsView {
   epicFound: boolean
   ds4Path: string | null
   ds4ForEpic: boolean
+  minimizeOnPlay: boolean
+  returnOnExit: boolean
+  minimizeStoreLaunchers: boolean
 }
+
+/** The "When you play" settings. */
+export type PlaySetting = 'minimizeOnPlay' | 'returnOnExit' | 'minimizeStoreLaunchers'
 
 export interface ControllerFixResult {
   ok: boolean
@@ -176,5 +182,8 @@ export interface Api {
   disconnectPhone(slot: number): Promise<PhonePadsView>
   allowPhoneFirewall(): Promise<PhonePadsView>
   setPhonePadType(type: PhonePadType): Promise<PhonePadsView>
+  setPlaySetting(key: PlaySetting, on: boolean): Promise<SettingsView>
+  /** Fires when Game Library comes back after a game closes (to show the home screen). */
+  onReturnHome(cb: () => void): () => void
   onPhonePadsChanged(cb: (view: PhonePadsView) => void): () => void
 }

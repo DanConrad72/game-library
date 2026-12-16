@@ -43,6 +43,12 @@ const api: Api = {
   disconnectPhone: (slot) => ipcRenderer.invoke('phone:disconnect', slot),
   allowPhoneFirewall: () => ipcRenderer.invoke('phone:allowFirewall'),
   setPhonePadType: (type) => ipcRenderer.invoke('phone:setType', type),
+  setPlaySetting: (key, on) => ipcRenderer.invoke('settings:setPlay', key, on),
+  onReturnHome: (cb) => {
+    const fn = (): void => cb()
+    ipcRenderer.on('app:returnHome', fn)
+    return () => ipcRenderer.removeListener('app:returnHome', fn)
+  },
   onPhonePadsChanged: (cb) => {
     const fn = (_e: unknown, view: PhonePadsView): void => cb(view)
     ipcRenderer.on('phone:changed', fn)
