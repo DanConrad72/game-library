@@ -204,11 +204,18 @@ function createWindow(): void {
   })
   mainWindow.once('ready-to-show', () => (shotFile ? mainWindow?.showInactive() : mainWindow?.show()))
   mainWindow.on('closed', () => (mainWindow = null))
-  // F11 switches full screen on and off (Escape is the app's "back" button, so it isn't used here).
+  // F11 switches full screen on and off. In full screen, Esc leaves it (and the page never sees that
+  // Esc, so it doesn't also go back); in a window, Esc stays the app's "back" key.
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.key !== 'F11' || !mainWindow) return
-    event.preventDefault()
-    mainWindow.setFullScreen(!mainWindow.isFullScreen())
+    const win = mainWindow
+    if (input.type !== 'keyDown' || !win) return
+    if (input.key === 'F11') {
+      event.preventDefault()
+      win.setFullScreen(!win.isFullScreen())
+    } else if (input.key === 'Escape' && win.isFullScreen()) {
+      event.preventDefault()
+      win.setFullScreen(false)
+    }
   })
   // "--phone-preview=<player>" (with --shot): screenshot that player's phone controller page at phone size.
   const phonePreview = argValue('phone-preview')

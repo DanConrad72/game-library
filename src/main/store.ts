@@ -33,7 +33,7 @@ export interface Settings {
   ds4Path: string | null
   /** Start DS4Windows automatically for Epic games (can be overridden per game) */
   ds4ForEpic: boolean
-  /** Open Game Library in full screen (F11 switches any time) */
+  /** Open Game Library in full screen (Esc leaves it, F11 switches any time) */
   fullscreenOnOpen: boolean
   /** When a game's window opens: bring it to the front and minimize Game Library */
   minimizeOnPlay: boolean

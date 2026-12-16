@@ -225,7 +225,7 @@ export default function SettingsPage({ notify, onChanged, onDs4DefaultChanged, l
         <div className="panel-head">
           <h2>Screen</h2>
         </div>
-        {toggleRow('fullscreenOnOpen', 'Open in full screen', 'Game Library fills the whole screen when it opens. Press F11 any time to switch.')}
+        {toggleRow('fullscreenOnOpen', 'Open in full screen', 'Game Library fills the whole screen when it opens. Press Esc to make it a window, F11 to switch back and forth.')}
       </section>
 
       <section className="panel">
