@@ -25,17 +25,19 @@ interface Props {
 const ROW_SIZE = 16
 const TILE_STEP = 112 // tile width + gap, for scrolling the row
 
-/** The games on the home row: running first, then recently played, favorites, installed, and the rest. */
+/**
+ * The games on the home row — installed games only (games you don't have stay in the Library):
+ * running first, then recently played, favorites, and the rest A–Z.
+ */
 export function homeRow(games: Game[], running: RunningGame[] = []): Game[] {
   const isRunning = new Set(running.map((r) => r.id))
   const byTitle = (a: Game, b: Game): number => a.title.localeCompare(b.title)
   const now = games.filter((g) => isRunning.has(g.id))
-  const others = games.filter((g) => !isRunning.has(g.id))
+  const others = games.filter((g) => !isRunning.has(g.id) && g.installed)
   const recent = others.filter((g) => g.lastPlayed).sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
   const fav = others.filter((g) => !g.lastPlayed && g.favorite).sort(byTitle)
-  const installed = others.filter((g) => !g.lastPlayed && !g.favorite && g.installed).sort(byTitle)
-  const rest = others.filter((g) => !g.lastPlayed && !g.favorite && !g.installed).sort(byTitle)
-  return [...now, ...recent, ...fav, ...installed, ...rest].slice(0, ROW_SIZE)
+  const rest = others.filter((g) => !g.lastPlayed && !g.favorite).sort(byTitle)
+  return [...now, ...recent, ...fav, ...rest].slice(0, ROW_SIZE)
 }
 
 /** Square tile art: the cover, cropped to fill. */
@@ -95,6 +97,24 @@ export default function Home(p: Props): JSX.Element {
     const i = row.findIndex((g) => g.id === selected?.id)
     if (i >= 0) setFocusIdx(i)
   }, [selected?.id, row])
+
+  if ((!row.length || !selected) && p.games.length) {
+    // You own games, but none are installed: Home only shows installed games.
+    return (
+      <div className="home-empty">
+        <h1>No games installed</h1>
+        <p>Home shows the games on this PC. Install one from your Library, or add any program yourself.</p>
+        <div className="hero-actions">
+          <button className="btn-play" data-nav-start onClick={p.onOpenLibrary}>
+            Open Library
+          </button>
+          <button className="btn-pill" onClick={p.onAddGame}>
+            Add a game
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   if (!row.length || !selected) {
     return (
@@ -163,9 +183,10 @@ export default function Home(p: Props): JSX.Element {
                       p.onSelect(game.id)
                       scrollTop()
                     }}
-                    onClick={() => {
-                      // Selecting an already-selected game moves on to its Play button.
-                      if (isSel) playRef.current?.focus()
+                    onClick={(e) => {
+                      // Enter or the controller's ✕ (no mouse: detail is 0) plays the highlighted game right away
+                      // (or switches to it if it's running). A mouse click only selects it; double-click plays.
+                      if (e.detail === 0) p.onPlay(game)
                       else p.onSelect(game.id)
                     }}
                     onDoubleClick={() => p.onPlay(game)}
