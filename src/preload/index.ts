@@ -43,7 +43,7 @@ const api: Api = {
   disconnectPhone: (slot) => ipcRenderer.invoke('phone:disconnect', slot),
   allowPhoneFirewall: () => ipcRenderer.invoke('phone:allowFirewall'),
   setPhonePadType: (type) => ipcRenderer.invoke('phone:setType', type),
-  setPlaySetting: (key, on) => ipcRenderer.invoke('settings:setPlay', key, on),
+  setToggleSetting: (key, on) => ipcRenderer.invoke('settings:setToggle', key, on),
   onReturnHome: (cb) => {
     const fn = (): void => cb()
     ipcRenderer.on('app:returnHome', fn)

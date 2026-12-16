@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto'
 import { spawn } from 'child_process'
 import fs from 'fs'
 import path from 'path'
-import type { ActionResult, Game, PlaySetting, SettingsView } from '../shared/types'
+import type { ActionResult, Game, SettingsView, ToggleSetting } from '../shared/types'
 import { getLaunchTarget, runLaunchHelper, setControllerFix, steamRunUri } from './controllerFix'
 import { findDs4Path, isDs4Running, runDs4Session, setDs4Path, stopDs4 } from './ds4'
 import { epicAccount, epicInstalled, epicSignIn, epicSignOut, epicUri } from './epic'
@@ -193,6 +193,8 @@ function createWindow(): void {
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#00000000', symbolColor: '#e8ecf5', height: 40 },
     show: false,
+    // Test screenshots (--shot) keep the fixed window size.
+    fullscreen: getSettings().fullscreenOnOpen && !shotFile,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -202,6 +204,12 @@ function createWindow(): void {
   })
   mainWindow.once('ready-to-show', () => (shotFile ? mainWindow?.showInactive() : mainWindow?.show()))
   mainWindow.on('closed', () => (mainWindow = null))
+  // F11 switches full screen on and off (Escape is the app's "back" button, so it isn't used here).
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'F11' || !mainWindow) return
+    event.preventDefault()
+    mainWindow.setFullScreen(!mainWindow.isFullScreen())
+  })
   // "--phone-preview=<player>" (with --shot): screenshot that player's phone controller page at phone size.
   const phonePreview = argValue('phone-preview')
   if (shotFile && phonePreview) {
@@ -280,6 +288,7 @@ async function settingsView(): Promise<SettingsView> {
     epicFound: epicInstalled(),
     ds4Path: await findDs4Path(),
     ds4ForEpic: getSettings().ds4ForEpic,
+    fullscreenOnOpen: getSettings().fullscreenOnOpen,
     minimizeOnPlay: getSettings().minimizeOnPlay,
     returnOnExit: getSettings().returnOnExit,
     minimizeStoreLaunchers: getSettings().minimizeStoreLaunchers
@@ -491,9 +500,13 @@ function registerIpc(): void {
     })
   )
   ipcMain.handle(
-    'settings:setPlay',
-    wrap((key: PlaySetting, on: boolean) => {
-      if (key === 'minimizeOnPlay' || key === 'returnOnExit' || key === 'minimizeStoreLaunchers') saveSettings({ ...getSettings(), [key]: !!on })
+    'settings:setToggle',
+    wrap((key: ToggleSetting, on: boolean) => {
+      const toggles: ToggleSetting[] = ['fullscreenOnOpen', 'minimizeOnPlay', 'returnOnExit', 'minimizeStoreLaunchers']
+      if (!toggles.includes(key)) throw new Error('Unknown setting')
+      saveSettings({ ...getSettings(), [key]: !!on })
+      // Apply the screen setting right away instead of waiting for the next start.
+      if (key === 'fullscreenOnOpen') mainWindow?.setFullScreen(!!on)
       return settingsView()
     })
   )
