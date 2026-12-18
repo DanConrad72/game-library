@@ -72,6 +72,8 @@ export interface GameState {
 export interface UserState {
   games: Record<string, GameState>
   customGames: Game[]
+  /** Epic games Game Library turned DS4Windows on for (it closes DS4Windows when they've all ended) */
+  ds4Games?: string[]
 }
 export const getUserState = (): UserState => readJson<UserState>('state.json', { games: {}, customGames: [] })
 export const saveUserState = (s: UserState): void => writeJson('state.json', s)

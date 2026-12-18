@@ -1,17 +1,16 @@
-// DS4Windows integration: run DS4Windows only while an Epic game is running.
+// DS4Windows integration: run DS4Windows only while an Epic game is running (see ds4Session.ts).
 //
 // DS4Windows makes a PS4/PS5 controller appear as an Xbox controller, which is
 // what most PC games expect. Running it only during Epic games keeps it from
 // interfering with Steam games (Steam handles controllers itself).
 
-import { dialog, shell } from 'electron'
 import { execFile, spawn } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import { promisify } from 'util'
 import { anyRunning, listExeNames, sleep } from './controllerFix'
-import { epicUri, findEpicManifest } from './epic'
-import { getSettings, saveSettings, updateGameState } from './store'
+import { findEpicManifest } from './epic'
+import { getSettings, getUserState, saveSettings, saveUserState } from './store'
 
 const execFileAsync = promisify(execFile)
 const EXE = 'DS4Windows.exe'
@@ -92,10 +91,9 @@ async function waitUntil(check: () => Promise<boolean>, timeoutMs: number): Prom
   return false
 }
 
-async function startDs4(exe: string): Promise<void> {
+/** Starts DS4Windows minimized to the tray. Doesn't wait: it gets ready while the game loads. */
+export function startDs4(exe: string): void {
   spawn(exe, ['-m'], { cwd: path.dirname(exe), detached: true, stdio: 'ignore' }).unref()
-  if (!(await waitUntil(isDs4Running, 20_000))) throw new Error('DS4Windows did not start.')
-  await sleep(3000) // give it time to connect the controller and create the virtual Xbox pad
 }
 
 export async function stopDs4(exe: string): Promise<void> {
@@ -107,52 +105,40 @@ export async function stopDs4(exe: string): Promise<void> {
   await execFileAsync('taskkill', ['/F', '/IM', EXE], { windowsHide: true }).catch(() => undefined)
 }
 
+/** The games DS4Windows was turned on for (kept on disk, so it's closed even after a restart). */
+export const getDs4Games = (): string[] => getUserState().ds4Games ?? []
+export function saveDs4Games(ids: string[]): void {
+  const s = getUserState()
+  s.ds4Games = ids
+  saveUserState(s)
+}
+
 /**
- * Runs in a separate background process (started with "--ds4-session epic:<appName>"),
- * so it keeps working even if the Game Library window is closed.
+ * Background helper (started as "--ds4-watch epic:<app>,epic:<app>") for when Game Library is closed
+ * while a game that needs DS4Windows is still loading or running: waits until those games have ended,
+ * then closes DS4Windows. Gives up waiting for a game that never starts after 10 minutes.
  */
-export async function runDs4Session(target: string): Promise<void> {
-  const appName = target.replace(/^epic:/, '')
-  const m = findEpicManifest(appName)
-  if (!m) throw new Error('This Epic game is no longer installed.')
-  const uri = epicUri({ namespace: m.CatalogNamespace, catalogItemId: m.CatalogItemId, appName }, 'launch')
-
+export async function runDs4Watch(target: string): Promise<void> {
+  const exeNames = new Set<string>()
+  for (const id of target.split(',')) {
+    const m = findEpicManifest(id.replace(/^epic:/, ''))
+    if (m) for (const n of listExeNames(m.InstallLocation)) exeNames.add(n)
+  }
+  const appearDeadline = Date.now() + 10 * 60_000
+  let seen = false
+  let idleChecks = 0
+  while (exeNames.size) {
+    await sleep(5000)
+    if (await anyRunning(exeNames)) {
+      seen = true
+      idleChecks = 0
+    } else if (seen ? ++idleChecks >= 3 : Date.now() > appearDeadline) {
+      break
+    }
+  }
+  // Only if Game Library hasn't been reopened and taken over in the meantime.
+  if (getDs4Games().join(',') !== target) return
+  saveDs4Games([])
   const exe = await findDs4Path()
-  if (!exe) {
-    await dialog.showMessageBox({
-      type: 'warning',
-      title: 'Game Library',
-      message: 'DS4Windows was not found',
-      detail: 'The game will start without it. Set the DS4Windows location in Game Library > Settings.'
-    })
-    await shell.openExternal(uri)
-    return
-  }
-
-  const startedByUs = !(await isDs4Running())
-  if (startedByUs) await startDs4(exe)
-
-  try {
-    updateGameState(`epic:${appName}`, (g) => {
-      g.lastPlayed = Date.now()
-    })
-    await shell.openExternal(uri)
-
-    // Wait for the game to appear (Epic may need to start or update first), then until it exits.
-    const exeNames = listExeNames(m.InstallLocation)
-    const appearDeadline = Date.now() + 10 * 60_000
-    let seen = false
-    while (!seen && Date.now() < appearDeadline) {
-      await sleep(3000)
-      seen = await anyRunning(exeNames)
-    }
-    let idleChecks = 0
-    while (seen && idleChecks < 3) {
-      await sleep(5000)
-      idleChecks = (await anyRunning(exeNames)) ? 0 : idleChecks + 1
-    }
-  } finally {
-    // Only close DS4Windows if this session opened it.
-    if (startedByUs) await stopDs4(exe)
-  }
+  if (exe && (await isDs4Running())) await stopDs4(exe)
 }

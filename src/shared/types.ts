@@ -186,5 +186,7 @@ export interface Api {
   setToggleSetting(key: ToggleSetting, on: boolean): Promise<SettingsView>
   /** Fires when Game Library comes back after a game closes (to show the home screen). */
   onReturnHome(cb: () => void): () => void
+  /** Messages from Game Library itself (e.g. how a game start is going) */
+  onNotice(cb: (text: string, kind: 'ok' | 'error') => void): () => void
   onPhonePadsChanged(cb: (view: PhonePadsView) => void): () => void
 }

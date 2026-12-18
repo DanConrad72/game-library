@@ -5,7 +5,8 @@ import fs from 'fs'
 import path from 'path'
 import type { ActionResult, Game, SettingsView, ToggleSetting } from '../shared/types'
 import { getLaunchTarget, runLaunchHelper, setControllerFix, steamRunUri } from './controllerFix'
-import { findDs4Path, isDs4Running, runDs4Session, setDs4Path, stopDs4 } from './ds4'
+import { findDs4Path, getDs4Games, isDs4Running, runDs4Watch, saveDs4Games, setDs4Path, startDs4, stopDs4 } from './ds4'
+import { Ds4Sessions } from './ds4Session'
 import { epicAccount, epicInstalled, epicSignIn, epicSignOut, epicUri } from './epic'
 import { findGame, getLibrary, refreshLibrary } from './library'
 import { getFreeGames } from './epicFree'
@@ -18,7 +19,7 @@ import { getSecrets, getSettings, getUserState, saveSecrets, saveSettings, saveU
 let mainWindow: BrowserWindow | null = null
 
 // ---------------- background helper modes ----------------
-// "--ds4-session epic:<app>"  runs DS4Windows while an Epic game plays (started by Play below)
+// "--ds4-watch epic:<app>,…"  closes DS4Windows after those games end (started if Game Library closes first)
 // "--launch epic:<app>"       older Steam-shortcut controller fix (started by Steam)
 
 // Development: "--user-data=<dir>" runs against a separate data folder, "--shot=<file.png>" saves a
@@ -29,13 +30,14 @@ if (userDataArg) app.setPath('userData', userDataArg)
 const shotFile = argValue('shot')
 
 const launchTarget = getLaunchTarget(process.argv)
-const ds4SessionIndex = process.argv.indexOf('--ds4-session')
-const ds4Target = ds4SessionIndex >= 0 ? process.argv[ds4SessionIndex + 1] : undefined
+const ds4WatchIndex = process.argv.indexOf('--ds4-watch')
+const ds4Target = ds4WatchIndex >= 0 ? process.argv[ds4WatchIndex + 1] : undefined
 
 if (launchTarget || ds4Target) {
   app.whenReady().then(async () => {
     try {
-      if (ds4Target) await runDs4Session(ds4Target)
+      // The watcher runs unseen; if it fails, Game Library closes DS4Windows the next time it opens.
+      if (ds4Target) await runDs4Watch(ds4Target).catch(() => undefined)
       else await runLaunchHelper(launchTarget!)
     } catch (e) {
       await dialog.showMessageBox({ type: 'error', title: 'Game Library', message: 'Could not start the game', detail: String((e as Error).message ?? e) })
@@ -67,6 +69,8 @@ function startUi(): void {
     registerIpc()
     createWindow()
     tracker.start()
+    // Once the tracker has had a look at what's running: close DS4Windows if an earlier run left it on.
+    setTimeout(() => void ds4Sessions.resume(getDs4Games()).catch(() => undefined), 10_000)
     // Ctrl+Shift+G brings Game Library back from inside a game.
     globalShortcut.register('Control+Shift+G', bringToFront)
     foreground.warmUp()
@@ -75,6 +79,7 @@ function startUi(): void {
   })
   app.on('window-all-closed', () => app.quit())
   app.on('will-quit', () => {
+    handOffDs4()
     globalShortcut.unregisterAll()
     tracker.stop()
     foreground.stop()
@@ -122,6 +127,7 @@ function onRunningChanged(ids: string[]): void {
   const ended = [...runningIds].filter((id) => !now.has(id))
   runningIds = now // before reacting: the start handler checks that the game is still running
   for (const id of started) void onGameStarted(id)
+  for (const id of ended) void ds4Sessions.gameEnded(id).catch(() => undefined)
   if (ended.length && now.size === 0) onAllGamesClosed(ended)
 }
 
@@ -302,13 +308,32 @@ async function settingsView(): Promise<SettingsView> {
   }
 }
 
-/** Starts this app again as a background process that runs DS4Windows for the game's lifetime. */
-function startDs4Session(appName: string): void {
-  const args = ['--ds4-session', `epic:${appName}`]
-  spawn(process.execPath, app.isPackaged ? args : [app.getAppPath(), ...args], {
-    detached: true,
-    stdio: 'ignore'
-  }).unref()
+// ---------------- DS4Windows for Epic games ----------------
+
+/** Shows a message in Game Library (from the main process). */
+function notice(text: string, kind: 'ok' | 'error' = 'ok'): void {
+  mainWindow?.webContents.send('app:notice', text, kind)
+}
+
+const ds4Sessions = new Ds4Sessions({
+  isDs4Running,
+  startDs4: () => void findDs4Path().then((exe) => exe && startDs4(exe)),
+  stopDs4: async () => {
+    const exe = await findDs4Path()
+    if (exe && (await isDs4Running())) await stopDs4(exe)
+  },
+  isGameRunning: (id) => runningIds.has(id),
+  notice,
+  saveGames: saveDs4Games
+})
+
+/** If Game Library closes while DS4Windows is on for a game, a small helper closes it after the game. */
+function handOffDs4(): void {
+  const ids = ds4Sessions.activeGames
+  if (!ids.length) return
+  const args = ['--ds4-watch', ids.join(',')]
+  if (userDataArg) args.push(`--user-data=${userDataArg}`)
+  spawn(process.execPath, app.isPackaged ? args : [app.getAppPath(), ...args], { detached: true, stdio: 'ignore' }).unref()
 }
 
 function requireGame(id: string): Game {
@@ -328,8 +353,12 @@ async function launch(id: string): Promise<ActionResult> {
   if (!g.installed) return install(id)
   if (g.store === 'epic' && g.epic && g.ds4Windows) {
     if (await findDs4Path()) {
-      startDs4Session(g.epic.appName)
-      return { ok: true, message: `Starting DS4Windows, then ${g.title}. DS4Windows closes when you quit the game.` }
+      const epic = g.epic
+      const startedDs4 = await ds4Sessions.play({ id, title: g.title }, () => shell.openExternal(epicUri(epic, 'launch')))
+      return {
+        ok: true,
+        message: startedDs4 ? `Starting ${g.title} with DS4Windows. It closes when you quit the game.` : `Starting ${g.title}… (DS4Windows is already on)`
+      }
     }
     await shell.openExternal(epicUri(g.epic, 'launch'))
     return { ok: true, message: `Starting ${g.title} without DS4Windows (not found; set its location in Settings).` }

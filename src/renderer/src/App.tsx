@@ -39,6 +39,7 @@ export default function App(): JSX.Element {
   const searchRef = useRef<HTMLInputElement>(null)
 
   const notify = useCallback((text: string, kind: Toast['kind'] = 'ok') => setToast({ text, kind }), [])
+  useEffect(() => window.api.onNotice(notify), [notify])
   useEffect(() => {
     if (!toast) return
     const t = setTimeout(() => setToast(null), 5000)

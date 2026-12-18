@@ -49,6 +49,11 @@ const api: Api = {
     ipcRenderer.on('app:returnHome', fn)
     return () => ipcRenderer.removeListener('app:returnHome', fn)
   },
+  onNotice: (cb) => {
+    const fn = (_e: Electron.IpcRendererEvent, text: string, kind: 'ok' | 'error'): void => cb(text, kind)
+    ipcRenderer.on('app:notice', fn)
+    return () => ipcRenderer.removeListener('app:notice', fn)
+  },
   onPhonePadsChanged: (cb) => {
     const fn = (_e: unknown, view: PhonePadsView): void => cb(view)
     ipcRenderer.on('phone:changed', fn)
