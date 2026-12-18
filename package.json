@@ -1,7 +1,7 @@
 {
   "name": "game-library",
   "productName": "Game Library",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "One library for your Steam and Epic Games games, with a controller fix for Epic games.",
   "main": "./out/main/index.js",
   "private": true,
