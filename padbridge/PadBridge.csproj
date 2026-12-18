@@ -13,6 +13,7 @@
     <PathMap>$(MSBuildProjectDirectory)=padbridge</PathMap>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="HidSharp" Version="2.1.0" />
     <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
   </ItemGroup>
 </Project>

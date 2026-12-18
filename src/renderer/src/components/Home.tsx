@@ -154,7 +154,7 @@ export default function Home(p: Props): JSX.Element {
     { label: g.installed ? 'Size on disk' : 'Status', value: g.installed ? formatBytes(g.sizeBytes) ?? 'Installed' : 'Not installed', sub: g.installed ? undefined : 'Press Install to download' },
     {
       label: 'Controller',
-      value: g.store === 'epic' ? (g.ds4Windows ? 'DS4Windows on' : 'Standard') : g.store === 'steam' ? 'Steam Input' : 'Standard',
+      value: g.store === 'epic' ? (g.ds4Windows ? 'PS4 support on' : 'Standard') : g.store === 'steam' ? 'Steam Input' : 'Standard',
       sub: g.store === 'epic' ? 'Change in game options' : undefined
     }
   ]

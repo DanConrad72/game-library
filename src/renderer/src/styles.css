@@ -273,7 +273,7 @@ code {
 }
 
 .page-wrap {
-  max-width: 1100px;
+  max-width: none;
   padding: 8px 56px 60px;
 }
 
@@ -1611,14 +1611,15 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  gap: 16px;
+  margin-bottom: 12px;
 }
 
 .panel-head h2 {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 16px;
+  gap: 12px;
+  font-size: 17px;
   margin: 0;
 }
 
@@ -1690,19 +1691,18 @@ code {
 
 /* ---------- controller page ---------- */
 
-.pad {
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
-}
 
-.pad:first-of-type {
-  border-top: 0;
-}
 
-.pad-title {
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 10px;
+
+
+
+/* The controller's number, as Windows counts them. */
+
+.pad-test {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px 28px;
+  align-items: center;
 }
 
 .pad-buttons {
@@ -1713,13 +1713,14 @@ code {
 }
 
 .pad-btn {
-  min-width: 38px;
-  padding: 4px 8px;
+  min-width: 46px;
+  padding: 7px 10px;
   text-align: center;
   border-radius: 6px;
   background: var(--panel-2);
   border: 1px solid var(--line);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   transition: background 0.05s;
 }
 
@@ -1731,14 +1732,14 @@ code {
 
 .pad-sticks {
   display: flex;
-  gap: 16px;
-  margin-bottom: 10px;
+  align-items: center;
+  gap: 18px;
 }
 
 .stick {
   position: relative;
-  width: 64px;
-  height: 64px;
+  width: 88px;
+  height: 88px;
   border-radius: 50%;
   background: var(--panel-2);
   border: 1px solid var(--line);
@@ -1746,12 +1747,56 @@ code {
 
 .stick-dot {
   position: absolute;
-  top: 26px;
-  left: 26px;
-  width: 12px;
-  height: 12px;
+  top: 36px;
+  left: 36px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+.pad-triggers {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-width: 160px;
+}
+
+.pad-trigger {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pad-trigger-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.pad-trigger-bar > div {
+  height: 100%;
+  background: var(--accent);
+}
+
+/* While testing, the controller only drives the test (not Game Library): say so clearly. */
+.test-banner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text, inherit);
+  margin-bottom: 12px;
+}
+
+.test-banner.test-exiting {
+  border-color: var(--line);
+  background: var(--panel-2);
 }
 
 /* ---------- gyro test ---------- */
@@ -1908,13 +1953,22 @@ code {
 
 /* ---------- toast ---------- */
 
-.toast {
+.toast-stack {
   position: fixed;
   bottom: 22px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
+  width: max-content;
   max-width: min(640px, calc(100% - 40px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
   padding: 11px 18px;
   border-radius: 10px;
   background: var(--panel-2);
@@ -1931,11 +1985,30 @@ code {
   border-color: rgba(255, 93, 108, 0.5);
 }
 
+.toast-busy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-color: rgba(120, 160, 255, 0.45);
+}
+
+.toast-busy .spinner {
+  flex: none;
+}
+
 
 /* ---------------------------------------------------------------- phone controllers */
 
 .phone-panel h2 {
-  margin: 0 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 17px;
+  margin: 0 0 8px;
+}
+
+.phone-panel .fix-head .help {
+  max-width: 78ch;
 }
 
 .phone-panel .fix-head {
@@ -1948,9 +2021,11 @@ code {
 
 .phone-slots {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
+
+
 
 .phone-slot {
   display: flex;
@@ -1958,13 +2033,40 @@ code {
   gap: 10px;
   padding: 14px;
   border: 1px solid var(--line);
-  border-top: 3px solid var(--player);
   border-radius: 14px;
   background: rgba(10, 14, 28, 0.55);
 }
 
 .phone-slot.live {
+  border-color: color-mix(in srgb, var(--player) 55%, transparent);
   background: rgba(20, 30, 50, 0.7);
+}
+
+/* Player number in the player's colour (the same colour as their controller light). */
+.player-badge {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--player);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.phone-slot-body {
+  display: grid;
+  grid-template-columns: clamp(108px, 38%, 156px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.phone-slot-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 
 .phone-slot-head {
@@ -1983,6 +2085,8 @@ code {
 
 .phone-state {
   width: 100%;
+  margin-left: 34px;
+  margin-top: -6px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -1993,8 +2097,8 @@ code {
 
 .phone-qr {
   aspect-ratio: 1;
-  padding: 8px;
-  border-radius: 12px;
+  padding: 6px;
+  border-radius: 10px;
   background: #fff;
 }
 
@@ -2033,29 +2137,409 @@ code {
 }
 
 .phone-type {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 24px;
   margin-bottom: 16px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: rgba(10, 14, 28, 0.45);
-}
-
-.phone-type-label {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
 }
 
 .phone-type-chips {
-  margin: 10px 0;
-}
-
-.phone-type .help {
   margin: 0;
 }
 
 .phone-warn {
   color: #ffb14a;
+}
+
+/* ---------------------------------------------------------------- page layouts (settings, controllers) */
+
+.page.page-wide {
+  max-width: none;
+}
+
+.page-cols {
+  display: grid;
+  gap: 0 22px;
+  align-items: start;
+}
+
+@media (min-width: 1280px) {
+  .page-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Controllers: your controllers (test, phones) lead; the gyro test and help sit beside them. */
+  .ctl-cols {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+}
+
+.panel-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--icon, var(--accent-2));
+}
+
+.panel-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.panel-intro {
+  max-width: 78ch;
+  margin-bottom: 6px;
+}
+
+.panel-foot {
+  margin: 4px 0 0;
+}
+
+/* One setting: name and explanation on the left, its control on the right. */
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 28px;
+  margin: 0 -12px;
+  padding: 14px 12px;
+  border-top: 1px solid var(--line);
+  border-radius: 12px;
+  transition: background 0.15s;
+}
+
+.panel-head + .setting-row {
+  border-top-color: transparent;
+  padding-top: 6px;
+}
+
+.setting-row.stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.setting-text strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.setting-text .help {
+  margin: 4px 0 0;
+  max-width: 72ch;
+}
+
+.setting-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.setting-row.stack .setting-control {
+  justify-content: flex-start;
+}
+
+.setting-control .select {
+  min-width: 300px;
+}
+
+.setting-control .chips {
+  margin: 0;
+  flex-wrap: nowrap;
+}
+
+/* With a controller, the row you're on is lit up, like a console's settings list. */
+.pad-mode .setting-row:focus-within {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+
+
+.ctl-help {
+  display: grid;
+  gap: 8px;
+}
+
+.ctl-help h3 {
+  margin: 4px 0 8px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.ctl-help .fix-steps {
+  max-width: 80ch;
+}
+
+/* ---------- light bar ---------- */
+
+
+
+
+.light-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.swatch {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  cursor: pointer;
+  transition: transform 0.12s var(--ease);
+}
+
+.swatch:hover {
+  transform: scale(1.08);
+}
+
+.swatch.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.18);
+}
+
+/* "Any colour": a rainbow ring around the native colour picker. */
+.swatch-custom {
+  overflow: hidden;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+}
+
+.swatch-custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* The colour input inside is invisible: ring the swatch instead when the controller is on it. */
+.pad-mode .swatch-custom:focus-within {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+
+
+/* ---------- controllers page ---------- */
+
+.ctl-hero-top {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  align-items: center;
+  gap: 28px;
+  margin-bottom: 8px;
+}
+
+/* Your controller, with its light bar lit in its colour (glow = brightness). */
+.pad-art {
+  position: relative;
+  padding: 18px 10px 10px;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 20%, color-mix(in srgb, var(--light) calc(var(--level) * 30%), transparent), transparent 70%),
+    rgba(6, 9, 20, 0.55);
+}
+
+.pad-art svg {
+  display: block;
+  width: 100%;
+}
+
+.pad-art-light {
+  position: absolute;
+  top: 20px;
+  left: 34%;
+  width: 32%;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--light) calc(25% + var(--level) * 75%), #10131c);
+  box-shadow: 0 0 calc(var(--level) * 20px) calc(var(--level) * 3px) color-mix(in srgb, var(--light) 70%, transparent);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+
+.pad-art.is-off .pad-art-light {
+  background: #2a3040;
+  box-shadow: none;
+}
+
+.pad-art.is-missing svg {
+  opacity: 0.35;
+}
+
+.pad-art.is-missing .pad-art-light {
+  display: none;
+}
+
+.ctl-hero-text h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+
+.ctl-live-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 10px var(--ok);
+}
+
+.ctl-meta {
+  margin: 0;
+  font-size: 15px;
+  color: #c9cfdd;
+}
+
+.ctl-meta.is-low {
+  color: #ffb14a;
+}
+
+.ctl-more {
+  margin: 6px 0 0;
+}
+
+.light-others {
+  margin: 12px 0 2px;
+  font-size: 13px;
+}
+
+/* Test: two big choices */
+.test-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 4px 0 14px;
+}
+
+.test-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(10, 14, 28, 0.55);
+  text-align: left;
+  transition: background 0.15s;
+}
+
+.test-choice:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.test-choice .panel-icon {
+  margin-bottom: 8px;
+}
+
+.test-choice strong {
+  font-size: 16px;
+}
+
+.test-choice span:last-child {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pad-test + .pad-test {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+/* Help, folded away until wanted */
+.ctl-help summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ctl-help summary::-webkit-details-marker {
+  display: none;
+}
+
+.ctl-help summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg);
+  transition: transform 0.2s;
+}
+
+.ctl-help[open] summary::after {
+  transform: rotate(-135deg);
+}
+
+.ctl-help-body {
+  display: grid;
+  gap: 8px 40px;
+  margin-top: 16px;
+}
+
+@media (min-width: 1280px) {
+  .ctl-help-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .phone-slots {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.ctl-test {
+  display: flex;
+  flex-direction: column;
+}
+
+.ctl-test .test-choices {
+  flex: 1;
+}
+
+/* Tall enough that, with no test open, Test lines up with Your controller beside it. */
+.ctl-test .test-choice {
+  justify-content: center;
+  min-height: 196px;
+}
+
+.test-choice .panel-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.test-choice .panel-icon svg {
+  width: 24px;
+  height: 24px;
 }

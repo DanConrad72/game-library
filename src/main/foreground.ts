@@ -46,6 +46,16 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     $ids = $line.Substring(5).Split(',') | ForEach-Object { [int]$_ }
     $p = Get-Process -Id $ids | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     if ($p -and (Front $p.MainWindowHandle)) { $result = 'ok' }
+  } elseif ($line.StartsWith('haswindow:')) {
+    $ids = $line.Substring(10).Split(',') | ForEach-Object { [int]$_ }
+    if (Get-Process -Id $ids | Where-Object { $_.MainWindowHandle -ne 0 }) { $result = 'ok' }
+  } elseif ($line.StartsWith('front:')) {
+    # "front:<since ms>|<names>|<folder>": a program's window, only from a copy started after <since> and
+    # (if given) run from a folder containing <folder>.
+    $parts = $line.Substring(6).Split('|')
+    $since = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$parts[0]).LocalDateTime
+    $p = Get-Process -Name $parts[1].Split(',') | Where-Object { $_.MainWindowHandle -ne 0 -and $_.StartTime -ge $since -and (-not $parts[2] -or $_.Path -like "*$($parts[2])*") } | Select-Object -First 1
+    if ($p -and (Front $p.MainWindowHandle)) { $result = 'ok' }
   }
   [Console]::Out.WriteLine($result)
   [Console]::Out.Flush()
@@ -96,6 +106,19 @@ class ForegroundHelper {
   /** Brings the main window of any of these processes to the front. */
   process(pids: number[]): Promise<boolean> {
     return this.send(`pids:${pids.join(',')}`)
+  }
+
+  /** Whether any of these processes has a window open yet (leaves it where it is). */
+  hasWindow(pids: number[]): Promise<boolean> {
+    return this.send(`haswindow:${pids.join(',')}`)
+  }
+
+  /**
+   * Brings a program's window (by process name) to the front. `since`: only a copy started after this time;
+   * `inFolder`: only one run from a folder whose path contains this.
+   */
+  program(names: string[], since = 0, inFolder = ''): Promise<boolean> {
+    return this.send(`front:${since}|${names.join(',')}|${inFolder}`)
   }
 
   /** Minimizes the main windows of these programs (by process name) without stealing focus. */

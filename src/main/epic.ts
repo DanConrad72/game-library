@@ -5,6 +5,7 @@
 // receive an authorization code, which is exchanged for tokens on the user's machine.
 
 import { BrowserWindow } from 'electron'
+import { execFile } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import type { Game } from '../shared/types'
@@ -329,6 +330,19 @@ export async function fetchEpicOwned(): Promise<Game[]> {
     })
   }
   return games
+}
+
+/** The Epic Games launcher program (from its link handler in the registry, else its usual place). */
+export async function epicLauncherPath(): Promise<string | null> {
+  const handler = await new Promise<string>((resolve) =>
+    execFile('reg', ['query', 'HKCR\\com.epicgames.launcher\\shell\\open\\command', '/ve'], { windowsHide: true }, (_e, out) =>
+      resolve(String(out ?? ''))
+    )
+  )
+  const programFiles = process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'
+  const usual = path.join(programFiles, 'Epic Games', 'Launcher', 'Portal', 'Binaries', 'Win64', 'EpicGamesLauncher.exe')
+  const candidates = [/"([^"]+EpicGamesLauncher\.exe)"/i.exec(handler)?.[1], usual]
+  return candidates.find((p): p is string => !!p && fs.existsSync(p)) ?? null
 }
 
 export function epicUri(g: { namespace: string; catalogItemId: string; appName: string }, action: 'launch' | 'install'): string {

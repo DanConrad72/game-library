@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMotion } from '../motion'
+import PanelIcon from './PanelIcon'
 
 const AIM_PX_PER_DEGREE = 7
 const GYRO_DEADZONE = 0.6 // °/s, ignores sensor noise while the controller is still
 const BAR_MAX = { gyro: 400, accel: 2 }
 
 /** Live gyroscope + accelerometer test for PlayStation controllers. */
-export default function GyroTest(): JSX.Element {
+/** `bare`: without its own card (shown inside another one). */
+export default function GyroTest({ bare = false }: { bare?: boolean }): JSX.Element {
   const { status, sample, rate, start, stop } = useMotion()
   const [ds4Running, setDs4Running] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -96,16 +98,29 @@ export default function GyroTest(): JSX.Element {
     start()
   }
 
+  const Box = bare ? 'div' : 'section'
   return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>Motion sensor (gyro) test</h2>
-        {status.state === 'live' && (
-          <span className="pill pill-ok">
-            {status.name} · {status.connection}
-          </span>
-        )}
-      </div>
+    <Box className={bare ? 'gyro-bare' : 'panel'}>
+      {bare ? (
+        status.state === 'live' && (
+          <p className="help">
+            <span className="pill pill-ok">
+              {status.name} · {status.connection}
+            </span>
+          </p>
+        )
+      ) : (
+        <div className="panel-head">
+          <h2>
+            <PanelIcon name="motion" /> Motion sensor (gyro) test
+          </h2>
+          {status.state === 'live' && (
+            <span className="pill pill-ok">
+              {status.name} · {status.connection}
+            </span>
+          )}
+        </div>
+      )}
 
       {status.state === 'searching' && <p className="help">Looking for a PlayStation controller…</p>}
       {status.state === 'waiting' && <p className="help">Connected. Waiting for motion data… move the controller a little.</p>}
@@ -196,6 +211,6 @@ export default function GyroTest(): JSX.Element {
           Start gyro test
         </button>
       )}
-    </section>
+    </Box>
   )
 }

@@ -1,4 +1,5 @@
 // PadBridge: turns phone controllers into real-looking game controllers on Windows.
+// (Run with "--controllers <state folder>" it's Game Library's controller engine instead: Controllers.cs.)
 //
 // Game Library runs this and talks to it over stdin/stdout, one line per message:
 //   in:  C <slot> <ds4|x360>          plug in a virtual controller for this player (1-4):
@@ -43,8 +44,18 @@ static class Program
         }
     }
 
-    static int Main()
+    static int Main(string[] args)
     {
+        // "--controllers <state folder>": real PS4 controllers → Xbox controllers (see Controllers.cs).
+        if (args.Length >= 2 && args[0] == "--controllers")
+            return ControllerEngine.Run(args[1], args.Contains("--include-virtual"));
+        // "--list": the real PS4 controllers connected now, with battery (ControllerList.cs).
+        if (args.Length >= 1 && args[0] == "--list")
+            return ControllerList.Run();
+        // "--light-test <seconds>": which way of setting the light bar this controller accepts (LightTest.cs).
+        if (args.Length >= 2 && args[0] == "--light-test")
+            return LightTest.Run(int.Parse(args[1]));
+
         ViGEmClient client;
         try
         {

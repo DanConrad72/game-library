@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { PhonePadType, PhonePadsView } from '../../../shared/types'
+import PanelIcon from './PanelIcon'
 
 const PLAYER_COLORS = ['#3d7bff', '#ff4d5a', '#3ecf6e', '#ff6fc8']
 
@@ -13,24 +14,21 @@ const TYPES: { id: PhonePadType; label: string }[] = [
 function typeExplanation(v: PhonePadsView): { text: string; warn: boolean } {
   if (v.padType === 'auto') {
     return v.ds4WindowsRunning
-      ? {
-          text: 'DS4Windows is running, so phones join as Xbox controllers — the same kind your PS4 controller becomes through DS4Windows. Everyone works in every game, numbered Player 1, 2, 3, 4.',
-          warn: false
-        }
+      ? { text: 'Your PS4 controller is working as an Xbox controller right now, so phones are Xbox controllers too.', warn: false }
       : {
-          text: 'Phones join as PS4 controllers. When you start DS4Windows for your own PS4 controller, phones switch to Xbox controllers by themselves, so you can play together.',
+          text: 'PS4 controllers, switching to Xbox controllers by themselves during Epic games so everyone can play together.',
           warn: false
         }
   }
   if (v.padType === 'ds4' && v.ds4WindowsRunning) {
     return {
-      text: 'DS4Windows turns your PS4 controller into an Xbox controller, but phones are set to PS4 controllers — many games only listen to one kind, so co-op may not work. Choose Automatic.',
+      text: 'Your PS4 controller is working as an Xbox controller, but phones are PS4 controllers: many games only listen to one kind. Choose Automatic.',
       warn: true
     }
   }
   return v.padType === 'x360'
-    ? { text: 'Phones join as Xbox controllers, which every PC game supports.', warn: false }
-    : { text: 'Phones join as PS4 controllers (Steam and games with PlayStation support show PS4 buttons).', warn: false }
+    ? { text: 'Xbox controllers, which every PC game supports.', warn: false }
+    : { text: 'PS4 controllers (games with PlayStation support show PS4 buttons).', warn: false }
 }
 
 function since(ms: number | null): string {
@@ -74,10 +72,12 @@ export default function PhonePads(): JSX.Element {
     <section className="panel phone-panel">
       <div className="fix-head" data-nav-box>
         <div>
-          <h2>Phone controllers</h2>
+          <h2>
+            <PanelIcon name="phone" /> Phone controllers
+          </h2>
           <p className="help">
-            Use a phone as a controller: scan a player's QR code with the phone's camera. The phone shows a PS4 layout, and games see a
-            real controller. Up to 4 phones, one per player. The phone and this PC must be on the same Wi-Fi.
+            Scan a code with a phone's camera to use the phone as a controller (up to 4). Phones join after your PS4 controller, and need to
+            be on the same Wi-Fi as this PC.
           </p>
         </div>
         <button
@@ -102,61 +102,85 @@ export default function PhonePads(): JSX.Element {
           {view.firewallAllowed === false && (
             <div className="banner">
               <div>
-                <strong>Let phones through Windows Firewall.</strong> Your Wi-Fi is treated as a public network, so Windows blocks phones from
-                connecting until you allow it (Windows will ask for permission once).
+                <strong>Let phones through Windows Firewall.</strong> Your Wi-Fi is treated as a public network, so Windows blocks phones
+                from connecting until you allow it (Windows will ask for permission once).
               </div>
               <button className="btn-pill" onClick={async () => setView(await window.api.allowPhoneFirewall())}>
                 Allow phones
               </button>
             </div>
           )}
-          <div className="phone-type">
-            <span className="phone-type-label">Phones act as</span>
-            <div className="chips phone-type-chips">
+          <div className="phone-type" data-nav-box>
+            <div className="setting-text">
+              <strong>Phones act as</strong>
+              <p className={`help ${explain.warn ? 'phone-warn' : ''}`}>{explain.text}</p>
+            </div>
+            <div className="chips phone-type-chips" data-nav-row>
               {TYPES.map((t) => (
                 <button
                   key={t.id}
                   className={`chip ${view.padType === t.id ? 'active' : ''}`}
+                  data-nav-current={view.padType === t.id ? '' : undefined}
                   onClick={async () => setView(await window.api.setPhonePadType(t.id))}
                 >
                   {t.label}
-                  {t.id === 'auto' && view.padType === 'auto' && <span className="chip-count">{view.kind === 'x360' ? 'Xbox now' : 'PS4 now'}</span>}
+                  {t.id === 'auto' && view.padType === 'auto' && (
+                    <span className="chip-count">{view.kind === 'x360' ? 'Xbox now' : 'PS4 now'}</span>
+                  )}
                 </button>
               ))}
             </div>
-            <p className={`help ${explain.warn ? 'phone-warn' : ''}`}>{explain.text}</p>
           </div>
 
           <div className="phone-slots">
             {view.slots.map((s) => (
-              <div key={s.slot} className={`phone-slot ${s.connected ? 'live' : ''}`} style={{ '--player': PLAYER_COLORS[s.slot - 1] } as React.CSSProperties}>
+              <div
+                key={s.slot}
+                className={`phone-slot ${s.connected ? 'live' : ''}`}
+                style={
+                  {
+                    '--player': PLAYER_COLORS[s.slot - 1]
+                  } as React.CSSProperties
+                }
+              >
                 <div className="phone-slot-head">
-                  <span className="player-dot" />
-                  <strong>Player {s.slot}</strong>
+                  <span className="player-badge">{s.slot}</span>
+                  <strong>Phone {s.slot}</strong>
                   <span className="phone-state">
                     {s.connected
                       ? `Connected · ${since(s.since)}${s.kind ? ` · ${s.kind === 'x360' ? 'Xbox' : 'PS4'}` : ''}${s.gamePlayer ? ` · Player ${s.gamePlayer} in games` : ''}`
                       : 'Waiting for a phone'}
                   </span>
                 </div>
-                <div className="phone-qr">{s.qr && <img src={s.qr} alt={`QR code for player ${s.slot}`} draggable={false} />}</div>
-                <div className="phone-device">{s.connected ? s.device : 'Scan with the phone camera'}</div>
-                <div className="phone-link" title={s.url}>
-                  {s.url.replace(/^http:\/\//, '')}
-                </div>
-                <div className="phone-actions">
-                  <button className="btn btn-small" onClick={() => copy(s.slot, s.url)}>
-                    {copied === s.slot ? 'Copied ✓' : 'Copy link'}
-                  </button>
-                  {s.connected ? (
-                    <button className="btn btn-small btn-danger" onClick={async () => setView(await window.api.disconnectPhone(s.slot))}>
-                      Disconnect
-                    </button>
-                  ) : (
-                    <button className="btn btn-small" onClick={async () => setView(await window.api.resetPhoneLink(s.slot))} title="Make a new private link (the old one stops working)">
-                      New link
-                    </button>
-                  )}
+                <div className="phone-slot-body">
+                  <div className="phone-qr">{s.qr && <img src={s.qr} alt={`QR code for phone ${s.slot}`} draggable={false} />}</div>
+                  <div className="phone-slot-info">
+                    <div className="phone-device">{s.connected ? s.device : 'Scan with the phone camera'}</div>
+                    <div className="phone-link" title={s.url}>
+                      {s.url.replace(/^http:\/\//, '')}
+                    </div>
+                    <div className="phone-actions">
+                      <button className="btn btn-small" onClick={() => copy(s.slot, s.url)}>
+                        {copied === s.slot ? 'Copied ✓' : 'Copy link'}
+                      </button>
+                      {s.connected ? (
+                        <button
+                          className="btn btn-small btn-danger"
+                          onClick={async () => setView(await window.api.disconnectPhone(s.slot))}
+                        >
+                          Disconnect
+                        </button>
+                      ) : (
+                        <button
+                          className="btn btn-small"
+                          onClick={async () => setView(await window.api.resetPhoneLink(s.slot))}
+                          title="Make a new private link (the old one stops working)"
+                        >
+                          New link
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
             ))}

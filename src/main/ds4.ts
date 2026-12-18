@@ -10,6 +10,7 @@ import path from 'path'
 import { promisify } from 'util'
 import { anyRunning, listExeNames, sleep } from './controllerFix'
 import { findEpicManifest } from './epic'
+import { engineAvailable, engineRunning, startEngine, stopEngine } from './padEngine'
 import { getSettings, getUserState, saveSettings, saveUserState } from './store'
 
 const execFileAsync = promisify(execFile)
@@ -50,10 +51,20 @@ function searchFor(root: string, depth: number): string | null {
   return null
 }
 
+/** The saved DS4Windows.exe location, if it's still there. Instant (no searching). */
+export function savedDs4Path(): string | null {
+  const p = getSettings().ds4Path
+  return p && fs.existsSync(p) ? p : null
+}
+
+/** When the last search came up empty: searching the PC takes ~1 s, so it isn't repeated within a minute. */
+let lastFailedSearch = 0
+
 /** Finds DS4Windows.exe (saved location, running copy, then common folders) and remembers it. */
 export async function findDs4Path(): Promise<string | null> {
-  const settings = getSettings()
-  if (settings.ds4Path && fs.existsSync(settings.ds4Path)) return settings.ds4Path
+  const saved = savedDs4Path()
+  if (saved) return saved
+  if (Date.now() - lastFailedSearch < 60_000) return null
 
   let found = await runningDs4Path()
   if (!found) {
@@ -75,10 +86,12 @@ export async function findDs4Path(): Promise<string | null> {
     }
   }
   if (found) saveSettings({ ...getSettings(), ds4Path: found })
+  else lastFailedSearch = Date.now()
   return found
 }
 
 export function setDs4Path(p: string | null): void {
+  lastFailedSearch = 0
   saveSettings({ ...getSettings(), ds4Path: p })
 }
 
@@ -105,7 +118,37 @@ export async function stopDs4(exe: string): Promise<void> {
   await execFileAsync('taskkill', ['/F', '/IM', EXE], { windowsHide: true }).catch(() => undefined)
 }
 
-/** The games DS4Windows was turned on for (kept on disk, so it's closed even after a restart). */
+// ---------------- PS4 controller support: Game Library's own, or DS4Windows ----------------
+
+export const usingBuiltIn = (): boolean => getSettings().controllerEngine !== 'ds4windows'
+
+/** Can PS4 controller support be turned on (the chosen engine is installed)? */
+export async function controllerSupportAvailable(): Promise<boolean> {
+  return usingBuiltIn() ? engineAvailable() : !!(await findDs4Path())
+}
+
+/** Is a PS4 controller already being turned into an Xbox one (by Game Library or DS4Windows)? */
+export async function controllerSupportOn(): Promise<boolean> {
+  if (engineRunning()) return true
+  // Looking for DS4Windows takes ~0.3 s: only worth it when it's the chosen engine or still installed.
+  return (!usingBuiltIn() || !!savedDs4Path()) && (await isDs4Running())
+}
+
+export async function startControllerSupport(): Promise<void> {
+  if (usingBuiltIn()) return startEngine()
+  const exe = await findDs4Path()
+  if (exe) startDs4(exe)
+}
+
+/** Turns off what Game Library turned on. (A DS4Windows you opened yourself is only closed in DS4Windows mode.) */
+export async function stopControllerSupport(): Promise<void> {
+  await stopEngine()
+  if (usingBuiltIn()) return
+  const exe = await findDs4Path()
+  if (exe && (await isDs4Running())) await stopDs4(exe)
+}
+
+/** The games PS4 controller support was turned on for (kept on disk, so it's closed even after a restart). */
 export const getDs4Games = (): string[] => getUserState().ds4Games ?? []
 export function saveDs4Games(ids: string[]): void {
   const s = getUserState()
@@ -139,6 +182,5 @@ export async function runDs4Watch(target: string): Promise<void> {
   // Only if Game Library hasn't been reopened and taken over in the meantime.
   if (getDs4Games().join(',') !== target) return
   saveDs4Games([])
-  const exe = await findDs4Path()
-  if (exe && (await isDs4Running())) await stopDs4(exe)
+  await stopControllerSupport()
 }

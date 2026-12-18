@@ -128,13 +128,13 @@ export default function GameDetail(p: Props): JSX.Element {
               <h3>Controller</h3>
               {game.store === 'epic' && (
                 <p>
-                  <strong>Start DS4Windows with this game.</strong> When you press Play here, DS4Windows opens in the background so your PS4
-                  controller works as an Xbox controller, and it closes again when you quit the game. Steam games are not affected.
+                  <strong>PS4 controller support for this game.</strong> When you press Play here, your PS4 controller works as an Xbox
+                  controller, and that turns off again when you quit the game. Steam games are not affected.
                 </p>
               )}
               {game.store === 'steam' && (
                 <p>
-                  Steam handles controllers for its own games, so DS4Windows is never started for this one. If your PS4 controller doesn't
+                  Steam handles controllers for its own games, so Game Library leaves this one alone. If your PS4 controller doesn't
                   work, open Steam &gt; Settings &gt; Controller and turn on PlayStation controller support.
                 </p>
               )}
@@ -145,7 +145,7 @@ export default function GameDetail(p: Props): JSX.Element {
                 className={`switch ${game.ds4Windows ? 'on' : ''}`}
                 onClick={p.onToggleDs4}
                 aria-pressed={game.ds4Windows}
-                aria-label="Start DS4Windows with this game"
+                aria-label="PS4 controller support for this game"
               >
                 <span className="switch-knob" />
               </button>
@@ -153,8 +153,8 @@ export default function GameDetail(p: Props): JSX.Element {
           </div>
           {game.store === 'epic' && game.ds4Windows && (
             <p className="fix-note">
-              Only works when you start the game from Game Library. Starting it from the Epic launcher won't open DS4Windows. If every button
-              press counts twice, turn on "Hide DS4 Controller" (HidHide) in DS4Windows.
+              Only works when you start the game from Game Library, not from the Epic launcher. Choose between Game Library's own support
+              and DS4Windows in Settings.
             </p>
           )}
           {game.steamShortcut && (

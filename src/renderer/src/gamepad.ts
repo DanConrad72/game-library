@@ -64,6 +64,9 @@ export function nearestInDirection(current: HTMLElement, list: HTMLElement[], di
   const horizontal = dir === 'left' || dir === 'right'
   let inLine: { el: HTMLElement; score: number } | null = null
   const beyond: { el: HTMLElement; gap: number; off: number }[] = []
+  // Pages laid out in columns ([data-nav-col]): left/right may cross to the other column.
+  const col = current.closest('[data-nav-col]')
+  let across: { el: HTMLElement; score: number } | null = null
   for (const el of list) {
     if (el === current) continue
     const b = navRect(el)
@@ -82,9 +85,17 @@ export function nearestInDirection(current: HTMLElement, list: HTMLElement[], di
     } else if (!horizontal) {
       const nearX = Math.max(b.left, Math.min(ax, b.right))
       beyond.push({ el, gap, off: Math.abs(nearX - ax) })
+    } else if (col) {
+      const other = el.closest('[data-nav-col]')
+      if (other && other !== col) {
+        // The item level with this one in the next column over.
+        const score = offAxis + gap * 0.5
+        if (!across || score < across.score) across = { el, score }
+      }
     }
   }
   if (inLine) return inLine.el
+  if (across) return across.el
   // Left/right never leave the row (like a console menu). Up/down go to the next row
   // in that direction, and pick the item in it that's closest sideways.
   if (!beyond.length) return null
@@ -120,12 +131,20 @@ export function moveFocus(dir: Dir): void {
     if (i >= 0 && i < items.length) {
       focusEl(items[i])
       uiSound('move')
+      return
     }
-    return
+    // At either end, carry on to whatever is that way (e.g. the next column); nothing there = stay.
   }
-  const best = nearestInDirection(current, list, dir)
+  // Stay within the page (or within the top bar) first: a scrolled page slides under the top bar, and its
+  // tabs mustn't count as "just above". Only when nothing's left that way does up/down reach the other part.
+  const main = document.querySelector('.main')
+  const inMain = !!main?.contains(current)
+  const sameArea = list.filter((el) => !!main?.contains(el) === inMain)
+  const best = nearestInDirection(current, sameArea, dir) ?? (dir === 'up' || dir === 'down' ? nearestInDirection(current, list, dir) : null)
   // Leaving a row downwards goes to its main action (e.g. the tiles drop down to Play).
-  const exitTo = row && dir === 'down' ? document.querySelector<HTMLElement>(row.getAttribute('data-nav-down') || '-') : null
+  // (Only rows that name a target with data-nav-down; others just move to the nearest item below.)
+  const downTo = row && dir === 'down' ? row.getAttribute('data-nav-down') : null
+  const exitTo = downTo ? document.querySelector<HTMLElement>(downTo) : null
   const target = exitTo && list.includes(exitTo) ? exitTo : best
   if (target) {
     // Entering a row lands on its remembered item (e.g. the selected game), not the nearest one.
@@ -139,6 +158,29 @@ export function moveFocus(dir: Dir): void {
 /** Puts focus back on the remembered item of the page's row (the selected game on Home). */
 export function focusCurrentInRow(): boolean {
   return focusEl(document.querySelector<HTMLElement>('[data-nav-row] [data-nav-current]'))
+}
+
+// ---------------- controller test mode ----------------
+// While the Controllers page is testing a controller, its presses only show in the test:
+// they don't move around Game Library. Holding ○ for 2 seconds (or Esc) ends the test.
+
+/** How long ○ must be held to end the test with the controller alone. */
+export const TEST_EXIT_HOLD_MS = 2000
+let testing = false
+const testListeners = new Set<(on: boolean) => void>()
+
+export const controllerTestOn = (): boolean => testing
+
+export function setControllerTest(on: boolean): void {
+  if (testing === on) return
+  testing = on
+  for (const fn of testListeners) fn(on)
+}
+
+/** Calls fn whenever the test starts or stops; returns the unsubscribe function. */
+export function onControllerTest(fn: (on: boolean) => void): () => void {
+  testListeners.add(fn)
+  return () => testListeners.delete(fn)
 }
 
 interface Handlers {
@@ -183,6 +225,8 @@ export function useGamepadNav(handlers: Handlers): Gamepad[] {
         e.preventDefault()
         document.documentElement.classList.add('pad-mode')
         moveFocus(dir)
+      } else if (e.key === 'Escape' && testing) {
+        setControllerTest(false) // Esc ends a controller test instead of going back
       } else if (e.key === 'Escape' && !document.querySelector('[data-nav-scope="modal"]')) {
         ref.current.onBack()
       } else if (e.key === 'Enter' && !typing) {
@@ -207,11 +251,25 @@ export function useGamepadNav(handlers: Handlers): Gamepad[] {
       }
     }
 
+    let circleSince = 0 // when ○ went down during a test
     const loop = (now: number): void => {
       raf = requestAnimationFrame(loop)
       if (!document.hasFocus()) return
       const list = navigator.getGamepads?.() ?? []
       const pressed = (i: number): boolean => list.some((p) => p?.buttons[i]?.pressed)
+      if (testing) {
+        // Testing: presses only show in the test. Holding ○ ends it.
+        if (!pressed(1)) circleSince = 0
+        else if (!circleSince) circleSince = now
+        else if (now - circleSince >= TEST_EXIT_HOLD_MS) {
+          circleSince = 0
+          setControllerTest(false)
+        }
+        // Whatever is still held when the test ends must be let go first, so it doesn't act straight away.
+        for (const action of ['up', 'down', 'left', 'right', 'a', 'b', 'lb', 'rb']) held.set(action, Infinity)
+        return
+      }
+      circleSince = 0
       const axis = (i: number): number => {
         for (const p of list) {
           const v = p?.axes[i] ?? 0

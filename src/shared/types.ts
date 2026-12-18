@@ -126,14 +126,58 @@ export interface SettingsView {
   epicFound: boolean
   ds4Path: string | null
   ds4ForEpic: boolean
+  /** What turns a PS4 controller into an Xbox one: Game Library itself, or DS4Windows */
+  controllerEngine: ControllerEngine
+  /** Game Library's own controller support is installed */
+  builtInAvailable: boolean
   fullscreenOnOpen: boolean
   minimizeOnPlay: boolean
   returnOnExit: boolean
   minimizeStoreLaunchers: boolean
+  warmEpic: boolean
+  /** PS4 light bar colour per controller number (#rrggbb) */
+  lightColors: string[]
+  lightBrightness: LightBrightness
+}
+
+export type ControllerEngine = 'builtin' | 'ds4windows'
+
+export type LightBrightness = 'off' | 'low' | 'medium' | 'high'
+
+/** A real PS4 controller that's connected (phone controllers aren't included). */
+export interface ConnectedController {
+  /** Controller number (light colour); in connection order */
+  slot: number
+  /** Player number in games, when known (while Game Library's controller support is on) */
+  player: number | null
+  connection: 'usb' | 'bluetooth'
+  /** 0-100, or -1 when unknown */
+  battery: number
+  charging: boolean
+}
+
+/** Which controller numbers Game Library's controller engine has connected right now. */
+export interface ControllerSlots {
+  /** The engine is running (otherwise `slots` is empty and nothing is known) */
+  running: boolean
+  slots: number[]
+}
+
+/** A light bar change: one controller's colour, and/or the brightness. */
+export interface LightChange {
+  slot?: number
+  color?: string
+  brightness?: LightBrightness
 }
 
 /** The on/off settings (Screen and When you play). */
-export type ToggleSetting = 'fullscreenOnOpen' | 'minimizeOnPlay' | 'returnOnExit' | 'minimizeStoreLaunchers'
+export type ToggleSetting = 'fullscreenOnOpen' | 'minimizeOnPlay' | 'returnOnExit' | 'minimizeStoreLaunchers' | 'warmEpic'
+
+/** How a game start is going (text null: it's done, or Game Library stopped following it). */
+export interface LaunchStatus {
+  id: string
+  text: string | null
+}
 
 export interface ControllerFixResult {
   ok: boolean
@@ -184,9 +228,20 @@ export interface Api {
   allowPhoneFirewall(): Promise<PhonePadsView>
   setPhonePadType(type: PhonePadType): Promise<PhonePadsView>
   setToggleSetting(key: ToggleSetting, on: boolean): Promise<SettingsView>
+  setControllerEngine(engine: ControllerEngine): Promise<SettingsView>
+  /** The Controllers page's test: also turns on PS4 → Xbox support so you can see what Epic games get */
+  controllerTest(on: boolean): Promise<ActionResult>
+  /** Saves a light bar change and shows it on the controller straight away. */
+  setLights(change: LightChange): Promise<SettingsView>
+  /** The controller numbers in use (known while the controller engine runs). */
+  controllerSlots(): Promise<ControllerSlots>
+  /** The real PS4 controllers connected now, with connection and battery. */
+  listControllers(): Promise<ConnectedController[]>
   /** Fires when Game Library comes back after a game closes (to show the home screen). */
   onReturnHome(cb: () => void): () => void
   /** Messages from Game Library itself (e.g. how a game start is going) */
   onNotice(cb: (text: string, kind: 'ok' | 'error') => void): () => void
+  /** How a game started with Play is getting on, until its window is up */
+  onLaunchStatus(cb: (status: LaunchStatus) => void): () => void
   onPhonePadsChanged(cb: (view: PhonePadsView) => void): () => void
 }

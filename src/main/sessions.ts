@@ -82,6 +82,8 @@ export class SessionTracker {
   private rootsAt = 0
   private ps: ChildProcess | null = null
   private stopped = false
+  /** File names (lower case) of everything running at the last look; null before the first look. */
+  private programs: Set<string> | null = null
 
   constructor(
     private getGames: () => Game[],
@@ -128,6 +130,16 @@ export class SessionTracker {
     this.rootsAt = 0
   }
 
+  /** Has had its first look at what's running (a few seconds after start). */
+  get ready(): boolean {
+    return this.programs !== null
+  }
+
+  /** Whether a program (by file name, e.g. "EpicGamesLauncher.exe") was running at the last look, a few seconds ago at most. */
+  isProgramRunning(fileName: string): boolean {
+    return !!this.programs?.has(fileName.toLowerCase())
+  }
+
   running(): RunningGame[] {
     return [...this.live.entries()].map(([id, l]) => ({ id, since: l.since }))
   }
@@ -144,6 +156,7 @@ export class SessionTracker {
 
   private onSnapshot(procs: Proc[]): void {
     this.refreshRoots()
+    this.programs = new Set(procs.map((p) => path.basename(p.Path).toLowerCase()))
     const now = Date.now()
     const found = new Map<string, number[]>()
     for (const p of procs) {

@@ -53,12 +53,16 @@ export class Ds4Sessions {
 
   /**
    * Starts DS4Windows (unless it's already on) and the game together, then follows the start.
-   * Returns whether Game Library started DS4Windows.
+   * `adopt`: it's already on because Game Library turned it on (e.g. its Controllers page), so it's this game's now.
+   * Returns whether Game Library turns it off when the game ends.
    */
-  async play(game: Ds4Game, openGame: () => Promise<void>): Promise<boolean> {
+  async play(game: Ds4Game, openGame: () => Promise<void>, adopt = false): Promise<boolean> {
     let startedDs4 = false
     if (!(await this.env.isDs4Running())) {
       this.env.startDs4()
+      this.add(game.id)
+      startedDs4 = true
+    } else if (adopt) {
       this.add(game.id)
       startedDs4 = true
     } else if (this.games.size) {

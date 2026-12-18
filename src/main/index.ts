@@ -3,11 +3,36 @@ import { randomUUID } from 'crypto'
 import { spawn } from 'child_process'
 import fs from 'fs'
 import path from 'path'
-import type { ActionResult, Game, SettingsView, ToggleSetting } from '../shared/types'
+import type { ActionResult, Game, LightChange, SettingsView, ToggleSetting } from '../shared/types'
 import { getLaunchTarget, runLaunchHelper, setControllerFix, steamRunUri } from './controllerFix'
-import { findDs4Path, getDs4Games, isDs4Running, runDs4Watch, saveDs4Games, setDs4Path, startDs4, stopDs4 } from './ds4'
+import {
+  controllerSupportAvailable,
+  controllerSupportOn,
+  findDs4Path,
+  getDs4Games,
+  isDs4Running,
+  runDs4Watch,
+  saveDs4Games,
+  savedDs4Path,
+  setDs4Path,
+  startControllerSupport,
+  stopControllerSupport,
+  stopDs4,
+  usingBuiltIn
+} from './ds4'
+import {
+  engineAvailable,
+  engineRunning,
+  engineStartError,
+  engineStatus,
+  listControllers,
+  requestEngineStop,
+  startEngine,
+  stopEngine
+} from './padEngine'
+import { LIGHT_LEVELS, isHexColor, lightBrightness, lightColors, writeLights } from './lights'
 import { Ds4Sessions } from './ds4Session'
-import { epicAccount, epicInstalled, epicSignIn, epicSignOut, epicUri } from './epic'
+import { epicAccount, epicInstalled, epicLauncherPath, epicSignIn, epicSignOut, epicUri } from './epic'
 import { findGame, getLibrary, refreshLibrary } from './library'
 import { getFreeGames } from './epicFree'
 import { SessionTracker } from './sessions'
@@ -28,6 +53,8 @@ const argValue = (name: string): string | undefined => process.argv.find((a) => 
 const userDataArg = argValue('user-data')
 if (userDataArg) app.setPath('userData', userDataArg)
 const shotFile = argValue('shot')
+// "--size=1920x1080" (with --shot): the window's content size, to check layouts at a full-screen size.
+const shotSize = argValue('size')?.split('x').map(Number)
 
 const launchTarget = getLaunchTarget(process.argv)
 const ds4WatchIndex = process.argv.indexOf('--ds4-watch')
@@ -67,10 +94,13 @@ function startUi(): void {
   app.whenReady().then(() => {
     allowSonyControllerHid()
     registerIpc()
+    writeLights() // the controller engine reads these when it starts
     createWindow()
     tracker.start()
     // Once the tracker has had a look at what's running: close DS4Windows if an earlier run left it on.
     setTimeout(() => void ds4Sessions.resume(getDs4Games()).catch(() => undefined), 10_000)
+    // Once the tracker knows what's running, and after Game Library has settled in.
+    setTimeout(() => void warmUpEpic().catch(() => undefined), 12_000)
     // Ctrl+Shift+G brings Game Library back from inside a game.
     globalShortcut.register('Control+Shift+G', bringToFront)
     foreground.warmUp()
@@ -79,6 +109,7 @@ function startUi(): void {
   })
   app.on('window-all-closed', () => app.quit())
   app.on('will-quit', () => {
+    if (engineOwned && !ds4Sessions.activeGames.length) requestEngineStop()
     handOffDs4()
     globalShortcut.unregisterAll()
     tracker.stop()
@@ -131,24 +162,29 @@ function onRunningChanged(ids: string[]): void {
   if (ended.length && now.size === 0) onAllGamesClosed(ended)
 }
 
-/** Waits for the game's window, brings it to the front, then minimizes Game Library (and launchers). */
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+/** Game Library moves the game's windows (setting "Put the game in front"). */
+const managingWindows = (): boolean => getSettings().minimizeOnPlay || getSettings().minimizeStoreLaunchers
+
+/** A game started some other way: waits for its window, brings it to the front, then steps aside. */
 async function onGameStarted(id: string): Promise<void> {
+  if (launching.has(id)) return // started with Play: followLaunch looks after it
   // A game that was already running when Game Library opened isn't "starting": leave the windows alone.
   if (Date.now() - appStartedAt < 8000 && !launchedHere.has(id)) return
-  const settings = getSettings()
-  if (!settings.minimizeOnPlay && !settings.minimizeStoreLaunchers) return
+  if (!managingWindows()) return
   // Games can take a while to open their window (launchers, splash screens): keep trying for 90 s.
   const deadline = Date.now() + 90_000
-  let inFront = false
   while (Date.now() < deadline && runningIds.has(id)) {
     const pids = tracker.pidsOf(id)
-    if (pids.length && (await foreground.process(pids))) {
-      inFront = true
-      break
-    }
-    await new Promise((r) => setTimeout(r, 1500))
+    if (pids.length && (await foreground.process(pids))) return stepAside()
+    await sleep(1500)
   }
-  if (!inFront) return
+}
+
+/** The game is in front: minimize Game Library (and the store launchers), as set in Settings. */
+function stepAside(): void {
+  const settings = getSettings()
   // The game has focus now, so minimizing other windows doesn't hand focus to them.
   if (settings.minimizeStoreLaunchers) void foreground.minimizeApps(['EpicGamesLauncher', 'steamwebhelper'])
   const win = mainWindow
@@ -156,6 +192,109 @@ async function onGameStarted(id: string): Promise<void> {
     win.minimize()
     minimizedForGame = true
   }
+}
+
+// ---------------- after Play: show how the start is going, and keep its windows in sight ----------------
+
+/** How long Game Library follows a start (some games sign you in or update first). */
+const LAUNCH_FOLLOW_MS = 10 * 60_000
+/** A game that hasn't started after this long may be waiting on its store (an update, a question): show the store. */
+const STORE_CHECK_MS = 30_000
+/** Programs some games go through before they open, e.g. GTA V on Epic → Rockstar Games Launcher. */
+const GO_BETWEENS = [
+  { names: ['Launcher'], folder: 'Rockstar Games', label: 'Rockstar Games Launcher' },
+  { names: ['EADesktop'], folder: '', label: 'EA app' },
+  { names: ['upc'], folder: '', label: 'Ubisoft Connect' }
+]
+const STORE_APPS: Partial<Record<Game['store'], { names: string[]; label: string }>> = {
+  epic: { names: ['EpicGamesLauncher'], label: 'Epic Games' },
+  steam: { names: ['steamwebhelper'], label: 'Steam' }
+}
+
+/** Games on their way after Play (when Play was pressed), until their window is up. */
+const launching = new Map<string, number>()
+
+function sendLaunchStatus(id: string, text: string | null): void {
+  mainWindow?.webContents.send('game:launchStatus', { id, text })
+}
+
+/** What to say while the store is asked (decided before asking: that can start the store's launcher). */
+function startingText(g: Game): string {
+  if (g.store === 'epic' && tracker.ready && !tracker.isProgramRunning('EpicGamesLauncher.exe')) {
+    return `Starting ${g.title}. Epic Games opens first, which can take a minute (longer if it updates itself).`
+  }
+  return `Starting ${g.title}…`
+}
+
+/**
+ * Follows a game from Play until its window is up, so a slow start never looks like nothing is happening.
+ * Keeps a message on screen; shows the store if the game hasn't started after a while (it may be updating it
+ * or asking something); and shows a launcher the game goes through (GTA V: Rockstar Games Launcher, which signs
+ * you in and sometimes updates itself for minutes). Otherwise those windows, and even the game, can open
+ * behind the full-screen Game Library. Then it brings the game to the front.
+ */
+async function followLaunch(g: Game, firstText: string, reportNoStart: boolean): Promise<void> {
+  const id = g.id
+  const pressedAt = Date.now()
+  launching.set(id, pressedAt)
+  sendLaunchStatus(id, firstText)
+  const manage = managingWindows()
+  const store = STORE_APPS[g.store]
+  let started = false
+  let shownStore = false
+  let shownGoBetween = false
+  let windowUp = false
+  try {
+    while (launching.get(id) === pressedAt && Date.now() - pressedAt < LAUNCH_FOLLOW_MS) {
+      if (runningIds.has(id)) {
+        if (!started) {
+          started = true
+          sendLaunchStatus(id, `Opening ${g.title}…`)
+        }
+        const pids = tracker.pidsOf(id)
+        if (pids.length && (await (manage ? foreground.process(pids) : foreground.hasWindow(pids)))) {
+          windowUp = true
+          break
+        }
+        if (manage && !shownGoBetween) {
+          for (const b of GO_BETWEENS) {
+            if (!(await foreground.program(b.names, pressedAt, b.folder))) continue
+            shownGoBetween = true
+            sendLaunchStatus(id, `${b.label} is getting ${g.title} ready. It may sign you in or update first.`)
+            break
+          }
+        }
+      } else if (started) {
+        break // closed again before its window showed
+      } else if (manage && store && !shownStore && Date.now() - pressedAt > STORE_CHECK_MS) {
+        if (await foreground.program(store.names)) {
+          shownStore = true
+          sendLaunchStatus(id, `Still waiting for ${store.label}. Check its window: it may be updating ${g.title} or asking you something.`)
+        }
+      }
+      await sleep(1500)
+    }
+  } finally {
+    if (launching.get(id) === pressedAt) {
+      launching.delete(id)
+      sendLaunchStatus(id, null)
+    }
+  }
+  if (windowUp && manage) stepAside()
+  else if (!started && reportNoStart && Date.now() - pressedAt >= LAUNCH_FOLLOW_MS) {
+    notice(`${g.title} didn't start. Check ${store ? `the ${store.label} launcher` : 'the game'}, then press Play again.`, 'error')
+  }
+}
+
+/**
+ * Starts the Epic Games launcher quietly (to the tray) when Game Library opens, so Play on an Epic game doesn't
+ * wait for it to open, sign in and update itself first (that took minutes on a cold start).
+ */
+async function warmUpEpic(): Promise<void> {
+  if (!getSettings().warmEpic || !tracker.ready || tracker.isProgramRunning('EpicGamesLauncher.exe')) return
+  if (!getLibrary().games.some((g) => g.store === 'epic' && g.installed)) return
+  const exe = await epicLauncherPath()
+  if (exe) spawn(exe, ['-silent'], { detached: true, stdio: 'ignore' }).unref()
 }
 
 /** Back to the home screen when you're done playing (like a console). */
@@ -190,8 +329,9 @@ function allowSonyControllerHid(): void {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 880,
+    width: shotSize?.[0] || 1400,
+    height: shotSize?.[1] || 880,
+    useContentSize: !!shotSize,
     minWidth: 900,
     minHeight: 600,
     backgroundColor: '#060914',
@@ -299,16 +439,22 @@ async function settingsView(): Promise<SettingsView> {
     epicDisplayName: epic?.displayName ?? null,
     steamFound: !!(await getSteamPath()),
     epicFound: epicInstalled(),
-    ds4Path: await findDs4Path(),
+    // Only search the PC for DS4Windows when it's the chosen engine (the search takes ~1 s).
+    ds4Path: getSettings().controllerEngine === 'ds4windows' ? await findDs4Path() : savedDs4Path(),
     ds4ForEpic: getSettings().ds4ForEpic,
+    controllerEngine: getSettings().controllerEngine,
+    builtInAvailable: engineAvailable(),
+    lightColors: lightColors(),
+    lightBrightness: lightBrightness(),
     fullscreenOnOpen: getSettings().fullscreenOnOpen,
     minimizeOnPlay: getSettings().minimizeOnPlay,
     returnOnExit: getSettings().returnOnExit,
-    minimizeStoreLaunchers: getSettings().minimizeStoreLaunchers
+    minimizeStoreLaunchers: getSettings().minimizeStoreLaunchers,
+    warmEpic: getSettings().warmEpic
   }
 }
 
-// ---------------- DS4Windows for Epic games ----------------
+// ---------------- PS4 controller support for Epic games (Game Library's own, or DS4Windows) ----------------
 
 /** Shows a message in Game Library (from the main process). */
 function notice(text: string, kind: 'ok' | 'error' = 'ok'): void {
@@ -316,24 +462,84 @@ function notice(text: string, kind: 'ok' | 'error' = 'ok'): void {
 }
 
 const ds4Sessions = new Ds4Sessions({
-  isDs4Running,
-  startDs4: () => void findDs4Path().then((exe) => exe && startDs4(exe)),
-  stopDs4: async () => {
-    const exe = await findDs4Path()
-    if (exe && (await isDs4Running())) await stopDs4(exe)
-  },
+  isDs4Running: controllerSupportOn,
+  startDs4: () => void startControllerSupport(),
+  stopDs4: stopControllerSupport,
   isGameRunning: (id) => runningIds.has(id),
   notice,
   saveGames: saveDs4Games
 })
 
-/** If Game Library closes while DS4Windows is on for a game, a small helper closes it after the game. */
+/** If Game Library closes while controller support is on for a game, a small helper turns it off after the game. */
 function handOffDs4(): void {
   const ids = ds4Sessions.activeGames
   if (!ids.length) return
   const args = ['--ds4-watch', ids.join(',')]
   if (userDataArg) args.push(`--user-data=${userDataArg}`)
   spawn(process.execPath, app.isPackaged ? args : [app.getAppPath(), ...args], { detached: true, stdio: 'ignore' }).unref()
+}
+
+// The Controllers page turns the engine on for a while: for the test (to see the Xbox controller Epic games
+// get) and to show a new light bar colour on the controller. It's only turned off again if it was off before.
+const engineUsers = new Set<'test' | 'lights'>()
+let engineOwned = false
+
+/** Turns the engine on for `user` (if it isn't already). Returns an error message if it couldn't start. */
+async function useEngine(user: 'test' | 'lights'): Promise<string | null> {
+  if (!usingBuiltIn()) return null
+  engineUsers.add(user)
+  if (engineOwned || (await controllerSupportOn())) return null // already on (by us, a game or DS4Windows)
+  startEngine()
+  engineOwned = true
+  const error = await engineStartError()
+  if (error) {
+    engineUsers.clear()
+    engineOwned = false
+  }
+  return error
+}
+
+async function releaseEngine(user: 'test' | 'lights'): Promise<void> {
+  engineUsers.delete(user)
+  if (engineUsers.size || !engineOwned) return
+  engineOwned = false
+  if (!ds4Sessions.activeGames.length) await stopEngine()
+}
+
+/**
+ * Before a game uses the engine: if the Controllers page turned it on, it's handed to the game as it is (no
+ * stop and start: that held up the game by a few seconds). Returns whether it was handed over.
+ */
+function handEngineToGame(): boolean {
+  if (!engineOwned) return false
+  engineUsers.clear()
+  engineOwned = false
+  clearTimeout(lightsPreviewTimer)
+  return engineRunning()
+}
+
+async function controllerTest(on: boolean): Promise<ActionResult> {
+  if (on) {
+    const error = await useEngine('test')
+    return error ? { ok: false, message: `PS4 controller support couldn't start: ${error}` } : { ok: true }
+  }
+  await releaseEngine('test')
+  return { ok: true }
+}
+
+/** After a light change, keep the engine on a few seconds so the controller shows it. */
+let lightsPreviewTimer: NodeJS.Timeout | undefined
+async function previewLights(): Promise<void> {
+  clearTimeout(lightsPreviewTimer)
+  await useEngine('lights')
+  clearTimeout(lightsPreviewTimer)
+  lightsPreviewTimer = setTimeout(() => void releaseEngine('lights'), 8000)
+}
+
+/** Game Library's controller support needs the ViGEmBus driver: say so if it couldn't start. */
+async function reportEngineProblem(): Promise<void> {
+  const error = await engineStartError()
+  if (error) notice(`PS4 controller support couldn't start: ${error} Install ViGEmBus, or switch to DS4Windows in Settings.`, 'error')
 }
 
 function requireGame(id: string): Game {
@@ -344,24 +550,46 @@ function requireGame(id: string): Game {
 
 async function launch(id: string): Promise<ActionResult> {
   const g = requireGame(id)
-  const fix = getUserState().games[id]?.controllerFix
+  // Play again while the game is still on its way would start it twice (the store queues both requests).
+  const pressedAt = launching.get(id)
+  if (g.installed && pressedAt && Date.now() - pressedAt < 60_000) return { ok: true, message: `${g.title} is still starting…` }
   launchedHere.add(id)
   updateGameState(id, (s) => {
     s.lastPlayed = Date.now()
   })
 
   if (!g.installed) return install(id)
+  const firstText = startingText(g)
+  const r = await startGame(g)
+  if (r.ok) void followLaunch(g, firstText, !r.ds4Watching)
+  return { ok: r.ok, message: r.message }
+}
+
+/** Asks the store (or Windows) to start the game. `ds4Watching`: the controller session reports a start that never comes. */
+async function startGame(g: Game): Promise<ActionResult & { ds4Watching?: boolean }> {
+  const id = g.id
+  const fix = getUserState().games[id]?.controllerFix
   if (g.store === 'epic' && g.epic && g.ds4Windows) {
-    if (await findDs4Path()) {
+    const builtIn = usingBuiltIn()
+    if (await controllerSupportAvailable()) {
+      const handedOver = handEngineToGame()
       const epic = g.epic
-      const startedDs4 = await ds4Sessions.play({ id, title: g.title }, () => shell.openExternal(epicUri(epic, 'launch')))
+      const started = await ds4Sessions.play({ id, title: g.title }, () => shell.openExternal(epicUri(epic, 'launch')), handedOver)
+      if (started && builtIn && !handedOver) void reportEngineProblem()
+      const what = builtIn ? 'PS4 controller support' : 'DS4Windows'
       return {
         ok: true,
-        message: startedDs4 ? `Starting ${g.title} with DS4Windows. It closes when you quit the game.` : `Starting ${g.title}… (DS4Windows is already on)`
+        ds4Watching: true,
+        message: started ? `Starting ${g.title} with ${what}. It turns off when you quit the game.` : `Starting ${g.title}… (controller support is already on)`
       }
     }
     await shell.openExternal(epicUri(g.epic, 'launch'))
-    return { ok: true, message: `Starting ${g.title} without DS4Windows (not found; set its location in Settings).` }
+    return {
+      ok: true,
+      message: builtIn
+        ? `Starting ${g.title} without PS4 controller support (its helper is missing; reinstall Game Library).`
+        : `Starting ${g.title} without DS4Windows (not found; set its location in Settings).`
+    }
   }
   if (fix) {
     await shell.openExternal(steamRunUri(fix.shortcutAppId))
@@ -415,7 +643,14 @@ function registerIpc(): void {
     })
   )
   ipcMain.handle('games:running', wrap(() => tracker.running()))
-  ipcMain.handle('game:focus', wrap((id: string) => tracker.focus(id)))
+  ipcMain.handle(
+    'game:focus',
+    wrap(async (id: string) => {
+      const r = await tracker.focus(id)
+      // Still loading (no window yet): the start message on screen already says so.
+      return !r.ok && launching.has(id) ? { ok: true } : r
+    })
+  )
   ipcMain.handle('game:close', wrap((id: string, force: boolean) => tracker.close(id, force)))
   ipcMain.handle('epic:freeGames', wrap(() => getFreeGames()))
   ipcMain.handle('phone:get', wrap(() => phonePads.view()))
@@ -538,11 +773,42 @@ function registerIpc(): void {
   ipcMain.handle(
     'settings:setToggle',
     wrap((key: ToggleSetting, on: boolean) => {
-      const toggles: ToggleSetting[] = ['fullscreenOnOpen', 'minimizeOnPlay', 'returnOnExit', 'minimizeStoreLaunchers']
+      const toggles: ToggleSetting[] = ['fullscreenOnOpen', 'minimizeOnPlay', 'returnOnExit', 'minimizeStoreLaunchers', 'warmEpic']
       if (!toggles.includes(key)) throw new Error('Unknown setting')
       saveSettings({ ...getSettings(), [key]: !!on })
       // Apply the screen setting right away instead of waiting for the next start.
       if (key === 'fullscreenOnOpen') mainWindow?.setFullScreen(!!on)
+      if (key === 'warmEpic' && on) void warmUpEpic().catch(() => undefined)
+      return settingsView()
+    })
+  )
+  ipcMain.handle('controller:test', wrap((on: boolean) => controllerTest(!!on)))
+  ipcMain.handle('controller:list', wrap(() => listControllers()))
+  ipcMain.handle(
+    'controller:slots',
+    wrap(() => {
+      const status = engineStatus()
+      return { running: !!status, slots: (status?.pads ?? []).map((p) => p.slot) }
+    })
+  )
+  ipcMain.handle(
+    'controller:setLights',
+    wrap(async (change: LightChange) => {
+      const s = getSettings()
+      const colors = lightColors()
+      const slot = Number(change?.slot)
+      if (Number.isInteger(slot) && slot >= 1 && slot <= colors.length && isHexColor(change.color)) colors[slot - 1] = change.color.toLowerCase()
+      const brightness = change?.brightness && change.brightness in LIGHT_LEVELS ? change.brightness : lightBrightness()
+      saveSettings({ ...s, lightColors: colors, lightBrightness: brightness })
+      writeLights()
+      void previewLights()
+      return settingsView()
+    })
+  )
+  ipcMain.handle(
+    'controller:setEngine',
+    wrap((engine: 'builtin' | 'ds4windows') => {
+      saveSettings({ ...getSettings(), controllerEngine: engine === 'ds4windows' ? 'ds4windows' : 'builtin' })
       return settingsView()
     })
   )

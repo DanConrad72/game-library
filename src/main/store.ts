@@ -31,8 +31,10 @@ export interface Settings {
   steamAccountId64: string | null
   /** Location of DS4Windows.exe */
   ds4Path: string | null
-  /** Start DS4Windows automatically for Epic games (can be overridden per game) */
+  /** Turn PS4 controller support on automatically for Epic games (can be overridden per game) */
   ds4ForEpic: boolean
+  /** What turns a PS4 controller into an Xbox one: Game Library itself, or DS4Windows */
+  controllerEngine: 'builtin' | 'ds4windows'
   /** Open Game Library in full screen (Esc leaves it, F11 switches any time) */
   fullscreenOnOpen: boolean
   /** When a game's window opens: bring it to the front and minimize Game Library */
@@ -41,16 +43,26 @@ export interface Settings {
   returnOnExit: boolean
   /** Also minimize the Steam / Epic Games launcher windows when a game starts */
   minimizeStoreLaunchers: boolean
+  /** Start the Epic Games launcher quietly with Game Library, so Epic games don't wait for it to open (and update) */
+  warmEpic: boolean
+  /** PS4 light bar colour per controller number (#rrggbb, full brightness) */
+  lightColors: string[]
+  /** How bright the light bar is */
+  lightBrightness: 'off' | 'low' | 'medium' | 'high'
 }
 export const getSettings = (): Settings =>
   readJson<Settings>('settings.json', {
     steamAccountId64: null,
     ds4Path: null,
     ds4ForEpic: true,
+    controllerEngine: 'builtin',
     fullscreenOnOpen: true,
     minimizeOnPlay: true,
     returnOnExit: true,
-    minimizeStoreLaunchers: false
+    minimizeStoreLaunchers: false,
+    warmEpic: true,
+    lightColors: [],
+    lightBrightness: 'medium'
   })
 export const saveSettings = (s: Settings): void => writeJson('settings.json', s)
 

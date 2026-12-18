@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ControllerFixResult, FreeGame, Game, LibraryData, RunningGame } from '../../shared/types'
+import type { ControllerFixResult, FreeGame, Game, LaunchStatus, LibraryData, RunningGame } from '../../shared/types'
 import ConfirmDialog, { type Confirm } from './components/ConfirmDialog'
 import ControllerView from './components/ControllerView'
 import GameDetail from './components/GameDetail'
@@ -33,6 +33,8 @@ export default function App(): JSX.Element {
   /** The game whose options page is open. */
   const [detailId, setDetailId] = useState<string | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
+  /** A game on its way after Play: stays on screen until its window is up. */
+  const [launchStatus, setLaunchStatus] = useState<LaunchStatus | null>(null)
   const [running, setRunning] = useState<RunningGame[]>([])
   const [freeGames, setFreeGames] = useState<FreeGame[] | null>(null)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
@@ -40,6 +42,8 @@ export default function App(): JSX.Element {
 
   const notify = useCallback((text: string, kind: Toast['kind'] = 'ok') => setToast({ text, kind }), [])
   useEffect(() => window.api.onNotice(notify), [notify])
+  // A cleared status only clears its own game's message.
+  useEffect(() => window.api.onLaunchStatus((s) => setLaunchStatus((cur) => (s.text ? s : cur?.id === s.id ? null : cur))), [])
   useEffect(() => {
     if (!toast) return
     const t = setTimeout(() => setToast(null), 5000)
@@ -299,7 +303,17 @@ export default function App(): JSX.Element {
 
       {confirm && <ConfirmDialog confirm={confirm} onCancel={() => setConfirm(null)} />}
 
-      {toast && <div className={`toast toast-${toast.kind}`}>{toast.text}</div>}
+      {(launchStatus || toast) && (
+        <div className="toast-stack">
+          {launchStatus && (
+            <div className="toast toast-busy" role="status">
+              <span className="spinner" aria-hidden="true" />
+              {launchStatus.text}
+            </div>
+          )}
+          {toast && toast.text !== launchStatus?.text && <div className={`toast toast-${toast.kind}`}>{toast.text}</div>}
+        </div>
+      )}
     </div>
   )
 }

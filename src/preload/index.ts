@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Api, PhonePadsView, RunningGame } from '../shared/types'
+import type { Api, LaunchStatus, PhonePadsView, RunningGame } from '../shared/types'
 
 const api: Api = {
   getLibrary: () => ipcRenderer.invoke('library:get'),
@@ -44,6 +44,11 @@ const api: Api = {
   allowPhoneFirewall: () => ipcRenderer.invoke('phone:allowFirewall'),
   setPhonePadType: (type) => ipcRenderer.invoke('phone:setType', type),
   setToggleSetting: (key, on) => ipcRenderer.invoke('settings:setToggle', key, on),
+  setControllerEngine: (engine) => ipcRenderer.invoke('controller:setEngine', engine),
+  controllerTest: (on) => ipcRenderer.invoke('controller:test', on),
+  setLights: (change) => ipcRenderer.invoke('controller:setLights', change),
+  controllerSlots: () => ipcRenderer.invoke('controller:slots'),
+  listControllers: () => ipcRenderer.invoke('controller:list'),
   onReturnHome: (cb) => {
     const fn = (): void => cb()
     ipcRenderer.on('app:returnHome', fn)
@@ -53,6 +58,11 @@ const api: Api = {
     const fn = (_e: Electron.IpcRendererEvent, text: string, kind: 'ok' | 'error'): void => cb(text, kind)
     ipcRenderer.on('app:notice', fn)
     return () => ipcRenderer.removeListener('app:notice', fn)
+  },
+  onLaunchStatus: (cb) => {
+    const fn = (_e: unknown, status: LaunchStatus): void => cb(status)
+    ipcRenderer.on('game:launchStatus', fn)
+    return () => ipcRenderer.removeListener('game:launchStatus', fn)
   },
   onPhonePadsChanged: (cb) => {
     const fn = (_e: unknown, view: PhonePadsView): void => cb(view)

@@ -10,6 +10,7 @@
 // - Rumble, light-bar colour and the player number a game assigns go back to the phone.
 
 import { spawn, execFile, type ChildProcess } from 'child_process'
+import { engineRunning, engineStatus, requestEngineReplug } from './padEngine'
 import { randomBytes } from 'crypto'
 import { app } from 'electron'
 import http from 'http'
@@ -97,6 +98,8 @@ export class PhonePads {
   private qrCache = new Map<string, string>()
   private ds4WindowsRunning = false
   private ds4wTimer: NodeJS.Timeout | null = null
+  /** When real controllers were last put ahead of the phones (not retried for a while, in case it can't work). */
+  private lastReorder = 0
 
   constructor(private onChange: () => void) {
     const saved = readCache<Partial<Config>>(CONFIG, {})
@@ -174,26 +177,70 @@ export class PhonePads {
     }
   }
 
-  /** DS4Windows decides the automatic type, so keep an eye on it while phone controllers are on. */
+  /** PS4 controller support (DS4Windows or Game Library's own) decides the automatic type, so keep an eye on it. */
   private watchDs4Windows(): void {
     if (this.ds4wTimer) return
     const check = async (): Promise<void> => {
       const r = await run('tasklist', ['/FI', 'IMAGENAME eq DS4Windows.exe', '/NH'])
-      const running = /DS4Windows\.exe/i.test(r.out)
+      // Game Library's own PS4 controller support makes Xbox controllers too.
+      const running = /DS4Windows\.exe/i.test(r.out) || engineRunning()
       if (running !== this.ds4WindowsRunning) {
         this.ds4WindowsRunning = running
         this.applyKind()
         this.onChange()
       }
+      void this.realControllersFirst()
     }
     void check()
     this.ds4wTimer = setInterval(() => void check(), 4000)
   }
 
+  /**
+   * A PS4 controller that's connected is Player 1 (then 2, ...), and phones come after it. Windows numbers Xbox
+   * controllers in the order they're plugged in, so a phone plugged in before the controller (or before Game
+   * Library's controller support started) would take Player 1. Then: unplug the phones, have the engine re-plug
+   * the real controllers (they take the lowest numbers), and plug the phones back in.
+   */
+  private async realControllersFirst(): Promise<void> {
+    const status = engineStatus()
+    if (!status || Date.now() - this.lastReorder < 30_000) return
+    const realPlayers = status.pads.map((p) => p.player ?? 0).filter((n) => n > 0)
+    const phones = [...this.live.entries()].filter(([, l]) => l.plugged === 'x360').sort((a, b) => a[0] - b[0])
+    const ahead = phones.some(([, l]) => l.gamePlayer && realPlayers.some((n) => l.gamePlayer! < n))
+    if (!realPlayers.length || !ahead) return
+    this.lastReorder = Date.now()
+    for (const [slot, l] of phones) {
+      this.send(`D ${slot}`)
+      l.plugged = null
+      l.gamePlayer = null
+    }
+    await new Promise((r) => setTimeout(r, 400))
+    requestEngineReplug()
+    // Wait for the real controllers to come back (with their new numbers), then plug the phones in after them.
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 250))
+      const pads = engineStatus()?.pads ?? []
+      if (pads.length && pads.every((p) => (p.player ?? 0) > 0 && p.player! <= pads.length)) break
+    }
+    for (const [slot, l] of phones) {
+      if (this.live.get(slot) !== l || l.plugged) continue // gone, or already back
+      l.plugged = 'x360'
+      this.send(`C ${slot} x360`)
+      this.release(slot)
+      l.ws?.send('KIND x360')
+    }
+    this.onChange()
+  }
+
   private async qr(url: string): Promise<string> {
     const hit = this.qrCache.get(url)
     if (hit) return hit
-    const svg = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#0a0d18', light: '#ffffff' } })
+    const svg = await QRCode.toString(url, {
+      type: 'svg',
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0a0d18', light: '#ffffff' }
+    })
     const dataUrl = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
     this.qrCache.set(url, dataUrl)
     return dataUrl
@@ -417,7 +464,10 @@ export class PhonePads {
           this.onChange()
         }
       } else if (p[0] === 'ERR') {
-        this.error = p[1] === '-' ? 'Virtual controllers need the ViGEmBus driver (it comes with DS4Windows).' : `Controller ${p[1]}: ${p.slice(2).join(' ')}`
+        this.error =
+          p[1] === '-'
+            ? 'Virtual controllers need the ViGEmBus driver (it comes with DS4Windows).'
+            : `Controller ${p[1]}: ${p.slice(2).join(' ')}`
         this.onChange()
       }
     })
